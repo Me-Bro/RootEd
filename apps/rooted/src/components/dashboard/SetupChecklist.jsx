@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Check, Circle } from 'lucide-react';
+import { Check, ChevronRight, Circle } from 'lucide-react';
 import { hasSeats, isModuleEnabled } from '@rooted/shared/utils';
 import api from '../../lib/api.js';
 import { useAuth } from '../../contexts/useAuth.js';
@@ -132,29 +132,44 @@ export default function SetupChecklist() {
       {open && (
         <CardContent>
           <ol className="flex flex-col gap-3">
-            {steps.map(({ key, done, to }) => (
-              <li key={key} className="flex items-start gap-2 text-sm">
-                {done ? (
-                  <Check className="mt-0.5 size-4 text-primary" aria-hidden="true" />
-                ) : (
-                  <Circle className="mt-0.5 size-4 text-muted-foreground" aria-hidden="true" />
-                )}
-                <div>
-                  <span className={done ? 'text-muted-foreground line-through' : 'font-medium'}>
-                    {t(`dashboard.setup.${key}.title`)}
-                  </span>
-                  <span className="sr-only">
-                    {done ? t('dashboard.setup.done') : t('dashboard.setup.todo')}
-                  </span>
-                  <p className="text-xs text-muted-foreground">
-                    {!done && <>{t(`dashboard.setup.${key}.hint`)} </>}
-                    <Link to={to} className="font-medium text-foreground underline">
-                      {t('dashboard.setup.open')}
-                    </Link>
-                  </p>
-                </div>
-              </li>
-            ))}
+            {steps.map(({ key, done, to }) => {
+              const hintId = `setup-step-${key}-hint`;
+              return (
+                <li key={key} className="text-sm">
+                  <Link
+                    to={to}
+                    aria-describedby={done ? undefined : hintId}
+                    className="-mx-2 flex items-start gap-2 rounded-md px-2 py-1.5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    {done ? (
+                      <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                    ) : (
+                      <Circle
+                        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <span className={done ? 'text-muted-foreground line-through' : 'font-medium'}>
+                        {t(`dashboard.setup.${key}.title`)}
+                      </span>
+                      <span className="sr-only">
+                        {done ? t('dashboard.setup.done') : t('dashboard.setup.todo')}
+                      </span>
+                      {!done && (
+                        <p id={hintId} className="text-xs text-muted-foreground">
+                          {t(`dashboard.setup.${key}.hint`)}
+                        </p>
+                      )}
+                    </div>
+                    <ChevronRight
+                      className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  </Link>
+                </li>
+              );
+            })}
           </ol>
         </CardContent>
       )}

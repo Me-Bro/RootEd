@@ -407,7 +407,6 @@
       "hide": "Hide steps",
       "dismiss": "Dismiss",
       "progress": "{{done}} of {{total}} steps done",
-      "open": "Open",
       "done": "Done",
       "todo": "Not done yet",
       "years": {
