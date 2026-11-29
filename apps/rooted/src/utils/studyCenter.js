@@ -78,3 +78,53 @@ export function apiError(err, fallback) {
   const first = details && Object.values(details).flat()[0];
   return first || err?.response?.data?.error || fallback;
 }
+
+// The labels a run of seats will get. Mirrors the API's bulkLabels: prefix + number.
+export function seatRunLabels({ prefix = '', count, start = 1 }) {
+  const n = Number(count);
+  if (!Number.isInteger(n) || n < 1) return [];
+  const from = Number(start);
+  return Array.from({ length: n }, (_, i) => `${prefix.trim()}${from + i}`);
+}
+
+// What adding seats would do, for the preview line: the labels, which of them
+// already exist (case-insensitive, as the list is shown) and which are new.
+export function seatAddPreview(labels, seats) {
+  const have = new Set(seats.map((s) => s.label.toLowerCase()));
+  const existing = labels.filter((l) => have.has(l.toLowerCase()));
+  return { labels, existing, created: labels.length - existing.length };
+}
+
+// The number a new run with this prefix should continue from: one past the highest
+// number already used with it, or 1.
+export function nextSeatNumber(seats, prefix = '') {
+  const p = prefix.trim().toLowerCase();
+  let max = 0;
+  for (const { label } of seats) {
+    const l = label.toLowerCase();
+    if (!l.startsWith(p)) continue;
+    const rest = l.slice(p.length);
+    if (/^\d+$/.test(rest)) max = Math.max(max, Number(rest));
+  }
+  return max + 1;
+}
+
+// Distinct zones in use, in name order.
+export function seatZones(seats) {
+  return [...new Set(seats.map((s) => s.zone).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+
+// Seats matching a search (label or zone), a zone ('' = all, NO_ZONE = none set)
+// and a status ('all' | 'active' | 'inactive').
+export const NO_ZONE = '__none__';
+export function filterSeats(seats, { search = '', zone = '', status = 'all' } = {}) {
+  const q = search.trim().toLowerCase();
+  return seats.filter((s) => {
+    if (q && !`${s.label} ${s.zone ?? ''}`.toLowerCase().includes(q)) return false;
+    if (zone === NO_ZONE && s.zone) return false;
+    if (zone && zone !== NO_ZONE && s.zone !== zone) return false;
+    if (status === 'active' && !s.isActive) return false;
+    if (status === 'inactive' && s.isActive) return false;
+    return true;
+  });
+}

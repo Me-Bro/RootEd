@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatShiftHours, learnersWithoutSeat } from './studyCenter.js';
+import {
+  formatShiftHours,
+  learnersWithoutSeat,
+  seatRunLabels,
+  seatAddPreview,
+  nextSeatNumber,
+  seatZones,
+  filterSeats,
+  NO_ZONE,
+} from './studyCenter.js';
 
 test('shift hours show both ends, one end, or nothing', () => {
   assert.equal(formatShiftHours('06:00', '14:00'), '06:00–14:00');
@@ -116,4 +125,46 @@ test('apiError prefers a field message, then the server message, then the fallba
   assert.equal(apiError({ response: { data: { details: {} } } }, 'fallback'), 'fallback');
   assert.equal(apiError(new Error('network'), 'fallback'), 'fallback');
   assert.equal(apiError(undefined, 'fallback'), 'fallback');
+});
+
+const seatList = [
+  { label: 'A-1', zone: 'Silent', isActive: true },
+  { label: 'A-2', zone: 'Silent', isActive: false },
+  { label: 'B-7', isActive: true },
+];
+
+test('a run of seats is prefix plus number, empty for a bad count', () => {
+  assert.deepEqual(seatRunLabels({ prefix: ' A- ', count: '3', start: '4' }), [
+    'A-4',
+    'A-5',
+    'A-6',
+  ]);
+  assert.deepEqual(seatRunLabels({ count: 2 }), ['1', '2']);
+  assert.deepEqual(seatRunLabels({ prefix: 'A-', count: '' }), []);
+  assert.deepEqual(seatRunLabels({ prefix: 'A-', count: 0 }), []);
+});
+
+test('the add preview counts labels that already exist, ignoring case', () => {
+  const p = seatAddPreview(['a-1', 'A-3'], seatList);
+  assert.deepEqual(p.existing, ['a-1']);
+  assert.equal(p.created, 1);
+});
+
+test('the next number continues past the highest one with that prefix', () => {
+  assert.equal(nextSeatNumber(seatList, 'A-'), 3);
+  assert.equal(nextSeatNumber(seatList, 'B-'), 8);
+  assert.equal(nextSeatNumber(seatList, 'C-'), 1);
+  assert.equal(nextSeatNumber([{ label: 'A-1x' }], 'A-'), 1);
+});
+
+test('zones are distinct and sorted', () => {
+  assert.deepEqual(seatZones([...seatList, { label: 'C', zone: 'Alcove' }]), ['Alcove', 'Silent']);
+});
+
+test('seats filter by search, zone and status together', () => {
+  assert.equal(filterSeats(seatList, { search: 'silent' }).length, 2);
+  assert.equal(filterSeats(seatList, { zone: NO_ZONE }).length, 1);
+  assert.equal(filterSeats(seatList, { zone: 'Silent', status: 'inactive' })[0].label, 'A-2');
+  assert.equal(filterSeats(seatList, { status: 'active' }).length, 2);
+  assert.equal(filterSeats(seatList).length, 3);
 });

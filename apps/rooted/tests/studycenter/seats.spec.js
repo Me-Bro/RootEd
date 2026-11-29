@@ -103,27 +103,64 @@ test.describe('seat map', () => {
 test.describe('seat management', () => {
   test.use({ storageState: STUDY_AUTH_STATES.owner });
 
-  test('adds a run of seats and takes them out of use again', async ({ page }) => {
+  const openAdd = async (page) => {
     await page.goto('/academic/seats');
     await expect(page.getByRole('heading', { name: 'Seats', exact: true })).toBeVisible({
       timeout: 15_000,
     });
+    // Closed once seats exist; the header button opens it.
+    await page.getByRole('button', { name: 'Add seats' }).click();
+  };
+
+  test('adds a run of seats and takes them out of use again', async ({ page }) => {
+    await openAdd(page);
 
     await page.getByLabel('Prefix').fill('Z-');
     await page.getByLabel('How many').fill('2');
+    await expect(page.getByTestId('seat-preview')).toContainText('Adds Z-1 to Z-2 (2 seats)');
     await page.getByRole('button', { name: 'Add seats' }).click();
     await expect(page.getByRole('status')).toContainText('2 added');
 
-    // Adding the same run again skips what exists.
+    // The start continues the numbering, so the preview moves on to Z-3.
     await page.getByLabel('How many').fill('2');
-    await page.getByRole('button', { name: 'Add seats' }).click();
-    await expect(page.getByRole('status')).toContainText('0 added, 2 already existed');
+    await expect(page.getByTestId('seat-preview')).toContainText('Adds Z-3 to Z-4');
+
+    // Adding the same run again skips what exists, and nothing new means nothing to submit.
+    await page.getByLabel('Start at').fill('1');
+    await expect(page.getByTestId('seat-preview')).toContainText('2 already exist');
+    await expect(page.getByRole('button', { name: 'Add seats' })).toBeDisabled();
 
     for (const label of ['Z-1', 'Z-2']) {
       const row = page.getByRole('row', { name: new RegExp(label) });
-      await row.getByRole('button', { name: 'Take out of use' }).click();
+      await row.getByRole('button', { name: `Take seat ${label} out of use` }).click();
       await expect(row).toContainText('Out of use');
     }
+  });
+
+  test('adds one seat by name, then renames it and moves it to a zone', async ({ page }) => {
+    await openAdd(page);
+    await page.getByRole('radio', { name: 'One seat' }).click();
+    await page.getByLabel('Seat label').fill('Window');
+    await page.getByLabel('Zone (optional)').fill('Quiet');
+    await page.getByRole('button', { name: 'Add seat', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText('Seat added');
+
+    await page.getByRole('button', { name: 'Edit seat Window' }).click();
+    await page.getByRole('textbox', { name: 'Seat label' }).last().fill('Window-2');
+    await page.getByRole('textbox', { name: 'Zone' }).last().fill('Loud');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('status')).toContainText('Seat updated');
+    await expect(page.getByRole('row', { name: /Window-2/ })).toContainText('Loud');
+  });
+
+  test('the list filters by search and status', async ({ page }) => {
+    await page.goto('/academic/seats');
+    await expect(page.getByTestId('seat-count')).toBeVisible({ timeout: 15_000 });
+    await page.getByLabel('Search seats').fill('A-1');
+    await expect(page.getByRole('row', { name: /A-1/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /A-2/ })).toHaveCount(0);
+    await page.getByLabel('Search seats').fill('no-such-seat');
+    await expect(page.getByText('No seats match these filters.')).toBeVisible();
   });
 
   test('a seat someone holds cannot be taken out of use, and the page says who', async ({
@@ -131,7 +168,7 @@ test.describe('seat management', () => {
   }) => {
     await page.goto('/academic/seats');
     const row = page.getByRole('row', { name: /A-1/ });
-    await row.getByRole('button', { name: 'Take out of use' }).click();
+    await row.getByRole('button', { name: 'Take seat A-1 out of use' }).click();
     await expect(page.getByRole('alert')).toContainText('Member One Study');
     await expect(row).toContainText('In use');
   });
