@@ -52,11 +52,17 @@ test('every step links to the page that completes it', () => {
   assert.equal(to.students, '/academic/students');
 });
 
-test('a study center gets its own six steps, in order', () => {
-  const steps = setupSteps({ ...empty, seats: true, planCount: 0, paymentCount: 0 });
+test('a study center gets its own seven steps, in order', () => {
+  const steps = setupSteps({
+    ...empty,
+    seats: true,
+    planCount: 0,
+    assignedPlanCount: 0,
+    paymentCount: 0,
+  });
   assert.deepEqual(
     steps.map((s) => s.key),
-    ['shifts', 'seats', 'plans', 'members', 'seatMap', 'collection']
+    ['shifts', 'seats', 'plans', 'members', 'seatMap', 'assignPlan', 'collection']
   );
   assert.deepEqual(done(steps), []);
 });
@@ -75,9 +81,10 @@ test('each study center step ticks from its own data and links to its page', () 
     planCount: 2,
     studentsTotal: 5,
     allocationCount: 3,
+    assignedPlanCount: 1,
     paymentCount: 1,
   });
-  assert.equal(done(steps).length, 6);
+  assert.equal(done(steps).length, 7);
   assert.deepEqual(
     steps.map((s) => s.to),
     [
@@ -86,6 +93,7 @@ test('each study center step ticks from its own data and links to its page', () 
       '/fee/structures',
       '/academic/students',
       '/academic/seat-map',
+      '/academic/students',
       '/fee',
     ]
   );
@@ -98,7 +106,14 @@ test('the seat map step ticks only once a seat is held', () => {
   assert.equal(at(1), true);
 });
 
-test('the plans and collection steps are left out when the fee module is off', () => {
+test('the assign-plan step ticks only once a member is on a plan', () => {
+  const at = (assignedPlanCount) =>
+    done(setupSteps({ ...empty, seats: true, assignedPlanCount })).includes('assignPlan');
+  assert.equal(at(0), false);
+  assert.equal(at(1), true);
+});
+
+test('the fee steps are left out when the fee module is off', () => {
   const keys = setupSteps({ ...empty, seats: true }).map((s) => s.key);
   assert.deepEqual(keys, ['shifts', 'seats', 'members', 'seatMap']);
 });

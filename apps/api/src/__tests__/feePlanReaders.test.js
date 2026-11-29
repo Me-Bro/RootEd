@@ -286,6 +286,61 @@ describe('fee assignment balances (withBalances)', () => {
   });
 });
 
+describe('GET /fee/assignments?hasPlan=true (setup checklist)', () => {
+  test('returns only monthly/weekly plans, never one-off fees', async () => {
+    const { student } = await learnerOnPlan('HP-1');
+    await FeeAssignment.create({
+      tenantId: tenants.study._id,
+      studentId: student._id,
+      feeStructureId: ctx.monthly._id,
+      academicYearId: ctx.year._id,
+      totalAmount: 200,
+    });
+    const all = await call('get', `/fee/assignments?studentId=${student._id}`, 'owner');
+    expect(all.body).toHaveLength(2);
+    const plans = await call(
+      'get',
+      `/fee/assignments?studentId=${student._id}&hasPlan=true`,
+      'owner'
+    );
+    expect(plans.status).toBe(200);
+    expect(plans.body).toHaveLength(1);
+    expect(plans.body[0].billing).toBeDefined();
+  });
+
+  test('a one-off fee alone does not count as a plan', async () => {
+    const s = await Student.create({
+      tenantId: tenants.study._id,
+      admissionNo: 'HP-2',
+      firstName: 'One',
+      lastName: 'Off',
+    });
+    await FeeAssignment.create({
+      tenantId: tenants.study._id,
+      studentId: s._id,
+      feeStructureId: ctx.monthly._id,
+      academicYearId: ctx.year._id,
+      totalAmount: 200,
+    });
+    const res = await call('get', `/fee/assignments?studentId=${s._id}&hasPlan=true`, 'owner');
+    expect(res.body).toEqual([]);
+  });
+
+  test('limit caps the rows; without it every row comes back', async () => {
+    await learnerOnPlan('HP-3');
+    await learnerOnPlan('HP-4');
+    const one = await call('get', '/fee/assignments?hasPlan=true&limit=1', 'owner');
+    expect(one.body).toHaveLength(1);
+    const every = await call('get', '/fee/assignments?hasPlan=true', 'owner');
+    expect(every.body.length).toBeGreaterThan(1);
+  });
+
+  test('another centre with no plans gets an empty list (T1)', async () => {
+    const res = await call('get', '/fee/assignments?hasPlan=true&limit=1', 'owner2', 'study2');
+    expect(res.body).toEqual([]);
+  });
+});
+
 describe('entitlement', () => {
   const ent = (s) => call('get', `/fee/entitlement?studentId=${s._id}`, 'desk');
 
