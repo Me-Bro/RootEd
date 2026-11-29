@@ -11,6 +11,16 @@ import { Input } from '../../components/ui/Input.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
 import { SelectField, SelectItem } from '../../components/ui/SelectField.jsx';
 import { DataTable, TableRow, TableCell } from '../../components/ui/DataTable.jsx';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '../../components/ui/alert-dialog.jsx';
 import { cn } from '../../lib/utils.js';
 import {
   apiError,
@@ -22,6 +32,7 @@ import {
   seatRunLabels,
   seatSummary,
   seatZones,
+  skippedSummary,
 } from '../../utils/studyCenter.js';
 
 const ALL = 'all';
@@ -49,6 +60,9 @@ export default function SeatsPage() {
   const [editing, setEditing] = useState(null);
   const [grouped, setGrouped] = useState(false);
   const [collapsed, setCollapsed] = useState([]);
+  const [selected, setSelected] = useState([]);
+  const [bulkZone, setBulkZone] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const seats = useQuery({
     queryKey: ['seats'],
@@ -128,6 +142,42 @@ export default function SeatsPage() {
     onError: failed,
   });
 
+  // Seats picked for a bulk action. Ids of seats that are gone (deleted, or not in a
+  // refetched list) drop out here rather than being sent.
+  const selectedIds = selected.filter((id) => rows.some((r) => r._id === id));
+
+  const bulk = useMutation({
+    mutationFn: ({ action, zone }) =>
+      api
+        .post('/academic/seats/bulk', {
+          ids: selectedIds,
+          action,
+          ...(action === 'setZone' ? { zone: zone.trim() } : {}),
+        })
+        .then((r) => r.data),
+    onSuccess: (result, { action }) => {
+      const skipped = skippedSummary(result.skipped);
+      const parts = [t(`studyCenter.seats.bulkDone.${action}`, { count: result.updated })];
+      if (skipped.held.length) {
+        parts.push(t('studyCenter.seats.skippedHeld', { labels: skipped.held.join(', ') }));
+      }
+      if (skipped.used.length) {
+        parts.push(t('studyCenter.seats.skippedUsed', { labels: skipped.used.join(', ') }));
+      }
+      if (skipped.missing) {
+        parts.push(t('studyCenter.seats.skippedMissing', { count: skipped.missing }));
+      }
+      setSelected([]);
+      setBulkZone('');
+      setConfirmDelete(false);
+      done(parts.join(' '));
+    },
+    onError: (err) => {
+      setConfirmDelete(false);
+      failed(err);
+    },
+  });
+
   function saveEdit(seat) {
     const body = {};
     if (editing.label.trim() !== seat.label) body.label = editing.label.trim();
@@ -142,13 +192,28 @@ export default function SeatsPage() {
     status: filters.status,
   });
   const groups = groupSeatsByZone(shown);
-  const columns = 4 + (canWrite ? 1 : 0);
+  const columns = 4 + (canWrite ? 2 : 0);
+  const allShownSelected = shown.length > 0 && shown.every((r) => selectedIds.includes(r._id));
   const filtered = filters.search || filters.zone !== ALL || filters.status !== ALL;
 
   const renderRow = (seat) => {
     const isEditing = editing?.id === seat._id;
     return (
       <TableRow key={seat._id}>
+        {canWrite && (
+          <TableCell className="w-8">
+            <input
+              type="checkbox"
+              aria-label={t('studyCenter.seats.selectSeat', { label: seat.label })}
+              checked={selectedIds.includes(seat._id)}
+              onChange={(e) =>
+                setSelected((cur) =>
+                  e.target.checked ? [...cur, seat._id] : cur.filter((id) => id !== seat._id)
+                )
+              }
+            />
+          </TableCell>
+        )}
         <TableCell className="font-medium">
           {isEditing ? (
             <Input
@@ -487,6 +552,22 @@ export default function SeatsPage() {
           <p className="text-xs text-muted-foreground" data-testid="seat-count">
             {t('studyCenter.seats.shownCount', { shown: shown.length, total: rows.length })}
           </p>
+          {canWrite && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={allShownSelected}
+                onChange={(e) =>
+                  setSelected((cur) =>
+                    e.target.checked
+                      ? [...new Set([...cur, ...shown.map((r) => r._id)])]
+                      : cur.filter((id) => !shown.some((r) => r._id === id))
+                  )
+                }
+              />
+              {t('studyCenter.seats.selectAll')}
+            </label>
+          )}
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -498,8 +579,88 @@ export default function SeatsPage() {
         </div>
       )}
 
+      {canWrite && selectedIds.length > 0 && (
+        <Card>
+          <CardContent
+            className="flex flex-wrap items-end gap-3 pt-4"
+            role="group"
+            aria-label={t('studyCenter.seats.bulkBar')}
+          >
+            <p className="self-center text-sm font-medium" data-testid="selected-count">
+              {t('studyCenter.seats.selectedCount', { count: selectedIds.length })}
+            </p>
+            <Button
+              variant="outline"
+              disabled={bulk.isPending}
+              onClick={() => bulk.mutate({ action: 'deactivate' })}
+            >
+              {t('studyCenter.seats.takeOut')}
+            </Button>
+            <Button
+              variant="outline"
+              disabled={bulk.isPending}
+              onClick={() => bulk.mutate({ action: 'activate' })}
+            >
+              {t('studyCenter.seats.putBack')}
+            </Button>
+            <div className="flex items-end gap-2">
+              <Input
+                id="bulk-zone-value"
+                list="seat-zones"
+                maxLength={40}
+                label={t('studyCenter.seats.bulkZoneLabel')}
+                placeholder={t('studyCenter.seats.bulkZoneHint')}
+                value={bulkZone}
+                onChange={(e) => setBulkZone(e.target.value)}
+              />
+              <Button
+                variant="outline"
+                disabled={bulk.isPending}
+                onClick={() => bulk.mutate({ action: 'setZone', zone: bulkZone })}
+              >
+                {t('studyCenter.seats.applyZone')}
+              </Button>
+            </div>
+            <Button
+              variant="outline"
+              className="text-destructive"
+              disabled={bulk.isPending}
+              onClick={() => setConfirmDelete(true)}
+            >
+              {t('studyCenter.seats.delete')}
+            </Button>
+            <Button variant="outline" onClick={() => setSelected([])}>
+              {t('studyCenter.seats.clearSelection')}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('studyCenter.seats.confirmDeleteTitle', { count: selectedIds.length })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('studyCenter.seats.confirmDeleteBody')}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={bulk.isPending}
+              onClick={() => bulk.mutate({ action: 'delete' })}
+            >
+              {t('studyCenter.seats.delete')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <DataTable
         headers={[
+          ...(canWrite ? [t('studyCenter.seats.select')] : []),
           t('studyCenter.seats.label'),
           t('studyCenter.seats.zoneColumn'),
           t('studyCenter.seats.heldBy'),

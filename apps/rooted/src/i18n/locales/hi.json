@@ -2559,7 +2559,35 @@
         "held": "{{count}} रुकी हुई",
         "free": "{{count}} खाली",
         "outOfUse": "{{count}} उपयोग से बाहर"
-      }
+      },
+      "select": "चुनें",
+      "selectSeat": "सीट {{label}} चुनें",
+      "selectAll": "दिख रही सभी चुनें",
+      "bulkBar": "चुनी हुई सीटों की कार्रवाइयाँ",
+      "selectedCount_one": "{{count}} सीट चुनी गई",
+      "selectedCount_other": "{{count}} सीटें चुनी गईं",
+      "bulkZoneLabel": "चुनी हुई सीटों का क्षेत्र",
+      "bulkZoneHint": "खाली छोड़ने पर क्षेत्र हट जाता है",
+      "applyZone": "क्षेत्र तय करें",
+      "delete": "हटाएँ",
+      "clearSelection": "चयन हटाएँ",
+      "confirmDeleteTitle_one": "{{count}} सीट हटाएँ?",
+      "confirmDeleteTitle_other": "{{count}} सीटें हटाएँ?",
+      "confirmDeleteBody": "यह वापस नहीं होगा। जो सीट कभी किसी को दी गई या जिस पर कोई बैठा, वह रखी जाती है और छोड़ दी जाती है; उसे उपयोग से हटाएँ।",
+      "bulkDone": {
+        "activate_one": "{{count}} सीट फिर उपयोग में लाई गई।",
+        "activate_other": "{{count}} सीटें फिर उपयोग में लाई गईं।",
+        "deactivate_one": "{{count}} सीट उपयोग से हटा दी गई।",
+        "deactivate_other": "{{count}} सीटें उपयोग से हटा दी गईं।",
+        "setZone_one": "{{count}} सीट का क्षेत्र बदला गया।",
+        "setZone_other": "{{count}} सीटों का क्षेत्र बदला गया।",
+        "delete_one": "{{count}} सीट हटा दी गई।",
+        "delete_other": "{{count}} सीटें हटा दी गईं।"
+      },
+      "skippedHeld": "छोड़ी गईं क्योंकि इन पर किसी का कब्ज़ा है: {{labels}}।",
+      "skippedUsed": "छोड़ी गईं क्योंकि इनका इतिहास है (इन्हें उपयोग से हटाएँ): {{labels}}।",
+      "skippedMissing_one": "{{count}} सीट अब मौजूद नहीं है।",
+      "skippedMissing_other": "{{count}} सीटें अब मौजूद नहीं हैं।"
     },
     "seatMap": {
       "title": "सीट मैप",

@@ -1207,3 +1207,121 @@ describe('GET /me/seat', () => {
     expect((await call('get', '/me/seat', 'orphan')).status).toBe(404);
   });
 });
+
+describe('seat bulk actions and delete', () => {
+  const ids = (seats) => seats.map((s) => String(s._id));
+  const bulk = (body, who = 'owner') => call('post', '/academic/seats/bulk', who, body);
+  const make = async (prefix, count, zone) => {
+    await call('post', '/academic/seats', 'owner', { prefix, count, ...(zone && { zone }) });
+    return Promise.all(Array.from({ length: count }, (_, i) => seatByLabel(`${prefix}${i + 1}`)));
+  };
+  // Each hold is a fresh learner: one member holds one seat per shift.
+  let holders = 0;
+  const hold = async (seat, status = 'active') => {
+    holders += 1;
+    const student = await Student.create({
+      tenantId: tenants.study._id,
+      admissionNo: `BK-${holders}`,
+      firstName: 'Bulk',
+      lastName: `Holder${holders}`,
+    });
+    return SeatAllocation.create({
+      tenantId: tenants.study._id,
+      seatId: seat._id,
+      studentId: student._id,
+      sectionId: ctx.morning._id,
+      status,
+    });
+  };
+
+  test('takes several seats out of use and back, skipping a held one and saying so', async () => {
+    const [q1, q2, q3] = await make('Q-', 3);
+    await hold(q2);
+
+    const off = await bulk({ ids: ids([q1, q2, q3]), action: 'deactivate' });
+    expect(off.status).toBe(200);
+    expect(off.body.updated).toBe(2);
+    expect(off.body.skipped).toEqual([{ seatId: String(q2._id), label: 'Q-2', reason: 'held' }]);
+    expect((await seatByLabel('Q-1')).isActive).toBe(false);
+    expect((await seatByLabel('Q-2')).isActive).toBe(true);
+    expect(auditLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'seat.bulkUpdate' }));
+
+    const on = await bulk({ ids: ids([q1, q3]), action: 'activate' });
+    expect(on.body).toEqual({ updated: 2, skipped: [] });
+    expect((await seatByLabel('Q-3')).isActive).toBe(true);
+  });
+
+  test('sets a zone on several seats, and an empty zone clears it', async () => {
+    const [r1, r2] = await make('R-', 2, 'Old');
+    const set = await bulk({ ids: ids([r1, r2]), action: 'setZone', zone: 'Quiet' });
+    expect(set.body.updated).toBe(2);
+    expect((await seatByLabel('R-2')).zone).toBe('Quiet');
+
+    await bulk({ ids: ids([r1]), action: 'setZone', zone: '' });
+    expect((await seatByLabel('R-1')).zone).toBeUndefined();
+    expect((await seatByLabel('R-2')).zone).toBe('Quiet');
+  });
+
+  test('deletes unused seats and skips ones with any history, ended or not', async () => {
+    const [d1, d2, d3] = await make('D-', 3);
+    await hold(d2, 'ended');
+    await hold(d3);
+    const res = await bulk({ ids: ids([d1, d2, d3]), action: 'delete' });
+    expect(res.body.updated).toBe(1);
+    expect(res.body.skipped.map((s) => [s.label, s.reason]).sort()).toEqual([
+      ['D-2', 'used'],
+      ['D-3', 'used'],
+    ]);
+    expect(await seatByLabel('D-1')).toBeNull();
+    expect(await seatByLabel('D-2')).not.toBeNull();
+  });
+
+  test('a seat with a visit cannot be deleted either', async () => {
+    const [v1] = await make('V-', 1);
+    const recorder = await User.findOne({}).lean();
+    await Visit.create({
+      tenantId: tenants.study._id,
+      studentId: ctx.m3._id,
+      seatId: v1._id,
+      inAt: new Date(Date.now() - 60 * 60 * 1000),
+      outAt: new Date(Date.now() - 30 * 60 * 1000),
+      recordedBy: recorder._id,
+    });
+    const res = await call('delete', `/academic/seats/${v1._id}`, 'owner');
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/V-1 has been used/);
+    await Visit.deleteMany({ tenantId: tenants.study._id });
+  });
+
+  test('a single unused seat is deleted (204) and audited; a missing one is 404', async () => {
+    const [s1] = await make('X-', 1);
+    const res = await call('delete', `/academic/seats/${s1._id}`, 'owner');
+    expect(res.status).toBe(204);
+    expect(await seatByLabel('X-1')).toBeNull();
+    expect(auditLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'seat.delete' }));
+    expect((await call('delete', `/academic/seats/${s1._id}`, 'owner')).status).toBe(404);
+  });
+
+  test('ids that are not seats of this centre are reported, not touched', async () => {
+    const [mine] = await make('Y-', 1);
+    const other = await Seat.create({ tenantId: tenants.study2._id, label: 'Y-9' });
+    const res = await bulk({ ids: [String(mine._id), String(other._id)], action: 'deactivate' });
+    expect(res.body.updated).toBe(1);
+    expect(res.body.skipped).toEqual([
+      { seatId: String(other._id), label: null, reason: 'notFound' },
+    ]);
+    expect((await Seat.findById(other._id)).isActive).toBe(true);
+  });
+
+  test('is checked: zone only with setZone, at most 200 well-formed ids, and write access', async () => {
+    const [z1] = await make('Z-', 1);
+    const id = String(z1._id);
+    expect((await bulk({ ids: [id], action: 'deactivate', zone: 'A' })).status).toBe(400);
+    expect((await bulk({ ids: [id], action: 'setZone' })).status).toBe(400);
+    expect((await bulk({ ids: [], action: 'activate' })).status).toBe(400);
+    expect((await bulk({ ids: ['nope'], action: 'activate' })).status).toBe(400);
+    expect((await bulk({ ids: [id], action: 'explode' })).status).toBe(400);
+    expect((await bulk({ ids: [id], action: 'activate' }, 'teacher')).status).toBe(403);
+    expect((await call('delete', `/academic/seats/${id}`, 'teacher')).status).toBe(403);
+  });
+});

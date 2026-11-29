@@ -81,6 +81,19 @@ export const bulkSeatSchema = z
   })
   .strict();
 
+// One action on several seats at once. `zone` goes with setZone only ('' clears it).
+export const bulkSeatActionSchema = z
+  .object({
+    ids: z.array(objectId).min(1).max(200),
+    action: z.enum(['activate', 'deactivate', 'setZone', 'delete']),
+    zone: z.string().trim().max(40).optional(),
+  })
+  .strict()
+  .refine((v) => (v.action === 'setZone') === (v.zone !== undefined), {
+    message: 'A zone goes with the setZone action, and only with it',
+    path: ['zone'],
+  });
+
 export const seatAllocationSchema = z
   .object({ studentId: objectId, sectionId: objectId, seatId: objectId })
   .strict();

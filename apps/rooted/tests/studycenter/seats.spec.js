@@ -163,6 +163,58 @@ test.describe('seat management', () => {
     await expect(page.getByText('No seats match these filters.')).toBeVisible();
   });
 
+  test('selects several seats to take out of use, skipping a held one, then deletes them', async ({
+    page,
+  }) => {
+    await openAdd(page);
+    await page.getByLabel('Prefix').fill('K-');
+    await page.getByLabel('How many').fill('3');
+    await page.getByRole('button', { name: 'Add seats' }).click();
+    await expect(page.getByRole('status')).toContainText('3 added');
+
+    await page.getByLabel('Select seat K-1').check();
+    await page.getByLabel('Select seat K-2').check();
+    await page.getByLabel('Select seat A-1').check();
+    await expect(page.getByTestId('selected-count')).toContainText('3 seats selected');
+    await page.getByRole('button', { name: 'Take out of use', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText(
+      '2 seats taken out of use. Skipped because someone holds them: A-1.'
+    );
+    await expect(page.getByRole('row', { name: /K-1/ })).toContainText('Out of use');
+    await expect(page.getByRole('row', { name: /A-1/ })).toContainText('In use');
+    // The selection is cleared once the action is done.
+    await expect(page.getByTestId('selected-count')).toHaveCount(0);
+
+    for (const label of ['K-1', 'K-2', 'K-3']) {
+      await page.getByLabel(`Select seat ${label}`).check();
+    }
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByRole('status')).toContainText('3 seats deleted');
+    await expect(page.getByRole('row', { name: /K-1/ })).toHaveCount(0);
+  });
+
+  test('sets one zone on the selected seats', async ({ page }) => {
+    await openAdd(page);
+    await page.getByLabel('Prefix').fill('M-');
+    await page.getByLabel('How many').fill('2');
+    await page.getByRole('button', { name: 'Add seats' }).click();
+    await expect(page.getByRole('status')).toContainText('2 added');
+
+    await page.getByLabel('Select seat M-1').check();
+    await page.getByLabel('Select seat M-2').check();
+    await page.getByLabel('Zone for the selected').fill('Corner');
+    await page.getByRole('button', { name: 'Set zone' }).click();
+    await expect(page.getByRole('status')).toContainText('Zone changed on 2 seats');
+    await expect(page.getByRole('row', { name: /M-2/ })).toContainText('Corner');
+
+    // Tidy up so later specs see the seeded seats only.
+    for (const label of ['M-1', 'M-2']) await page.getByLabel(`Select seat ${label}`).check();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByRole('status')).toContainText('2 seats deleted');
+  });
+
   test('a held seat shows who holds it, and cannot be taken out of use', async ({ page }) => {
     await page.goto('/academic/seats');
     const row = page.getByRole('row', { name: /A-1/ });

@@ -2559,7 +2559,35 @@
         "held": "{{count}} held",
         "free": "{{count}} free",
         "outOfUse": "{{count}} out of use"
-      }
+      },
+      "select": "Select",
+      "selectSeat": "Select seat {{label}}",
+      "selectAll": "Select all shown",
+      "bulkBar": "Actions for the selected seats",
+      "selectedCount_one": "{{count}} seat selected",
+      "selectedCount_other": "{{count}} seats selected",
+      "bulkZoneLabel": "Zone for the selected",
+      "bulkZoneHint": "Empty clears the zone",
+      "applyZone": "Set zone",
+      "delete": "Delete",
+      "clearSelection": "Clear selection",
+      "confirmDeleteTitle_one": "Delete {{count}} seat?",
+      "confirmDeleteTitle_other": "Delete {{count}} seats?",
+      "confirmDeleteBody": "This cannot be undone. A seat that has ever been held or visited is kept and skipped; take it out of use instead.",
+      "bulkDone": {
+        "activate_one": "{{count}} seat put back in use.",
+        "activate_other": "{{count}} seats put back in use.",
+        "deactivate_one": "{{count}} seat taken out of use.",
+        "deactivate_other": "{{count}} seats taken out of use.",
+        "setZone_one": "Zone changed on {{count}} seat.",
+        "setZone_other": "Zone changed on {{count}} seats.",
+        "delete_one": "{{count}} seat deleted.",
+        "delete_other": "{{count}} seats deleted."
+      },
+      "skippedHeld": "Skipped because someone holds them: {{labels}}.",
+      "skippedUsed": "Skipped because they have history (take them out of use instead): {{labels}}.",
+      "skippedMissing_one": "{{count}} seat no longer exists.",
+      "skippedMissing_other": "{{count}} seats no longer exist."
     },
     "seatMap": {
       "title": "Seat map",

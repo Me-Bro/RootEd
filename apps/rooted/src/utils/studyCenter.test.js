@@ -10,6 +10,7 @@ import {
   filterSeats,
   seatSummary,
   groupSeatsByZone,
+  skippedSummary,
   NO_ZONE,
 } from './studyCenter.js';
 
@@ -212,4 +213,17 @@ test('seats group by zone with the unzoned ones last', () => {
       [null, ['B-1']],
     ]
   );
+});
+
+test('skipped seats are split by reason', () => {
+  assert.deepEqual(
+    skippedSummary([
+      { label: 'A-1', reason: 'held' },
+      { label: 'A-2', reason: 'used' },
+      { label: 'A-3', reason: 'held' },
+      { label: null, reason: 'notFound' },
+    ]),
+    { held: ['A-1', 'A-3'], used: ['A-2'], missing: 1 }
+  );
+  assert.deepEqual(skippedSummary(), { held: [], used: [], missing: 0 });
 });

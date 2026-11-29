@@ -1,5 +1,6 @@
 import { Seat } from '../models/Seat.js';
 import { SeatAllocation } from '../models/SeatAllocation.js';
+import { Visit } from '../models/Visit.js';
 import { Student } from '../models/Student.js';
 import { Section } from '../models/Section.js';
 import { Enrollment } from '../models/Enrollment.js';
@@ -361,4 +362,71 @@ export async function assertSeatCanBeDeactivated(tenantId, seatId) {
     `This seat is held by ${students.map(fullName).join(', ')}. End or move their seat first.`,
     409
   );
+}
+
+/**
+ * A seat can be deleted only if nothing ever pointed at it: no allocation in any state
+ * and no visit. Otherwise its history (reports, a learner's record) would lose the
+ * seat, so it is taken out of use instead.
+ */
+export async function assertSeatCanBeDeleted(tenantId, seat) {
+  const [holds, visits] = await Promise.all([
+    SeatAllocation.countDocuments({ tenantId, seatId: seat._id }),
+    Visit.countDocuments({ tenantId, seatId: seat._id }),
+  ]);
+  if (holds || visits) {
+    throw new AppError(
+      `Seat ${seat.label} has been used, so it cannot be deleted. Take it out of use instead.`,
+      409
+    );
+  }
+}
+
+/**
+ * One action on many seats. Seats the action cannot apply to are left alone and
+ * reported, never an error for the whole request: a held seat is not taken out of use,
+ * and a seat with history is not deleted. Returns `{ updated, skipped: [{ seatId,
+ * label, reason }], targetIds }` where reason is `notFound`, `held` or `used`.
+ */
+export async function bulkUpdateSeats(tenantId, { ids, action, zone }) {
+  const unique = [...new Set(ids)];
+  const seats = await Seat.find({ tenantId, _id: { $in: unique } }).lean();
+  const found = new Set(seats.map((s) => String(s._id)));
+  const skipped = unique
+    .filter((id) => !found.has(id))
+    .map((id) => ({ seatId: id, label: null, reason: 'notFound' }));
+  const skip = (seat, reason) =>
+    skipped.push({ seatId: String(seat._id), label: seat.label, reason });
+
+  let targets = seats;
+  if (action === 'deactivate') {
+    const held = await SeatAllocation.distinct('seatId', {
+      tenantId,
+      seatId: { $in: seats.map((s) => s._id) },
+      status: 'active',
+    });
+    const heldIds = new Set(held.map(String));
+    targets = seats.filter((s) => !heldIds.has(String(s._id)));
+    seats.filter((s) => heldIds.has(String(s._id))).forEach((s) => skip(s, 'held'));
+  } else if (action === 'delete') {
+    const seatIds = seats.map((s) => s._id);
+    const [heldBefore, visited] = await Promise.all([
+      SeatAllocation.distinct('seatId', { tenantId, seatId: { $in: seatIds } }),
+      Visit.distinct('seatId', { tenantId, seatId: { $in: seatIds } }),
+    ]);
+    const usedIds = new Set([...heldBefore, ...visited].map(String));
+    targets = seats.filter((s) => !usedIds.has(String(s._id)));
+    seats.filter((s) => usedIds.has(String(s._id))).forEach((s) => skip(s, 'used'));
+  }
+
+  const filter = { tenantId, _id: { $in: targets.map((s) => s._id) } };
+  if (targets.length) {
+    if (action === 'delete') await Seat.deleteMany(filter);
+    else if (action === 'setZone') {
+      await Seat.updateMany(filter, zone ? { $set: { zone } } : { $unset: { zone: '' } });
+    } else {
+      await Seat.updateMany(filter, { $set: { isActive: action === 'activate' } });
+    }
+  }
+  return { updated: targets.length, skipped, targetIds: targets.map((s) => String(s._id)) };
 }

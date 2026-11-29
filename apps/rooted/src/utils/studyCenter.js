@@ -159,3 +159,14 @@ export function groupSeatsByZone(seats) {
     .sort(([a], [b]) => (a === null) - (b === null) || String(a).localeCompare(String(b)))
     .map(([zone, list]) => ({ zone, seats: list }));
 }
+
+// A bulk seat action's skipped seats, by reason: labels of the held ones, labels of
+// the ones with history (`used`), and how many ids no longer exist.
+export function skippedSummary(skipped = []) {
+  const labels = (reason) => skipped.filter((s) => s.reason === reason).map((s) => s.label);
+  return {
+    held: labels('held'),
+    used: labels('used'),
+    missing: skipped.filter((s) => s.reason === 'notFound').length,
+  };
+}
