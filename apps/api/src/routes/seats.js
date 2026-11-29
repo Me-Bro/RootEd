@@ -3,6 +3,7 @@ import {
   seatSchema,
   updateSeatSchema,
   bulkSeatSchema,
+  bulkSeatActionSchema,
   seatAllocationSchema,
   moveAllocationSchema,
   availabilityQuerySchema,
@@ -22,6 +23,9 @@ import {
   endAllocation,
   moveAllocation,
   assertSeatCanBeDeactivated,
+  withSeatHolds,
+  assertSeatCanBeDeleted,
+  bulkUpdateSeats,
 } from '../services/seat.service.js';
 import { auditLog } from '../services/audit.service.js';
 
@@ -48,8 +52,9 @@ router.get('/seats', requirePermission('students:read'), async (req, res, next) 
     if (req.query.zone) filter.zone = req.query.zone;
     if (req.query.active === 'true') filter.isActive = true;
     if (req.query.active === 'false') filter.isActive = false;
-    const seats = await Seat.find(filter).lean();
-    res.json(seats.sort(bySeatLabel));
+    const seats = (await Seat.find(filter).lean()).sort(bySeatLabel);
+    // Opt-in: each seat also carries `holds`, who has it in which shift.
+    res.json(req.query.include === 'holds' ? await withSeatHolds(req.tenant._id, seats) : seats);
   } catch (err) {
     next(err);
   }
@@ -106,6 +111,42 @@ router.patch(
     }
   }
 );
+
+// One action on several seats: activate, deactivate, setZone or delete. Seats it cannot
+// apply to (held, or with history) are skipped and reported, not failed.
+router.post(
+  '/seats/bulk',
+  requirePermission('students:write'),
+  validate(bulkSeatActionSchema),
+  async (req, res, next) => {
+    try {
+      const { targetIds, ...result } = await bulkUpdateSeats(req.tenant._id, req.body);
+      await audit(
+        req,
+        'seat.bulkUpdate',
+        { model: 'Seat' },
+        { after: { action: req.body.action, zone: req.body.zone, seatIds: targetIds, ...result } }
+      );
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.delete('/seats/:id', requirePermission('students:write'), async (req, res, next) => {
+  try {
+    const tenantId = req.tenant._id;
+    const seat = await Seat.findOne({ _id: req.params.id, tenantId }).lean();
+    if (!seat) return res.status(404).json({ error: 'Not found' });
+    await assertSeatCanBeDeleted(tenantId, seat);
+    await Seat.deleteOne({ _id: seat._id, tenantId });
+    await audit(req, 'seat.delete', { model: 'Seat', id: seat._id }, { before: seat });
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get('/seats/availability', requirePermission('students:read'), async (req, res, next) => {
   try {

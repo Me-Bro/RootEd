@@ -103,37 +103,144 @@ test.describe('seat map', () => {
 test.describe('seat management', () => {
   test.use({ storageState: STUDY_AUTH_STATES.owner });
 
-  test('adds a run of seats and takes them out of use again', async ({ page }) => {
+  const openAdd = async (page) => {
     await page.goto('/academic/seats');
     await expect(page.getByRole('heading', { name: 'Seats', exact: true })).toBeVisible({
       timeout: 15_000,
     });
+    // Closed once seats exist; the header button opens it.
+    await page.getByRole('button', { name: 'Add seats' }).click();
+  };
+
+  test('adds a run of seats and takes them out of use again', async ({ page }) => {
+    await openAdd(page);
 
     await page.getByLabel('Prefix').fill('Z-');
     await page.getByLabel('How many').fill('2');
+    await expect(page.getByTestId('seat-preview')).toContainText('Adds Z-1 to Z-2 (2 seats)');
     await page.getByRole('button', { name: 'Add seats' }).click();
     await expect(page.getByRole('status')).toContainText('2 added');
 
-    // Adding the same run again skips what exists.
+    // The start continues the numbering, so the preview moves on to Z-3.
     await page.getByLabel('How many').fill('2');
-    await page.getByRole('button', { name: 'Add seats' }).click();
-    await expect(page.getByRole('status')).toContainText('0 added, 2 already existed');
+    await expect(page.getByTestId('seat-preview')).toContainText('Adds Z-3 to Z-4');
+
+    // Adding the same run again skips what exists, and nothing new means nothing to submit.
+    await page.getByLabel('Start at').fill('1');
+    await expect(page.getByTestId('seat-preview')).toContainText('2 already exist');
+    await expect(page.getByRole('button', { name: 'Add seats' })).toBeDisabled();
 
     for (const label of ['Z-1', 'Z-2']) {
       const row = page.getByRole('row', { name: new RegExp(label) });
-      await row.getByRole('button', { name: 'Take out of use' }).click();
+      await row.getByRole('button', { name: `Take seat ${label} out of use` }).click();
       await expect(row).toContainText('Out of use');
     }
   });
 
-  test('a seat someone holds cannot be taken out of use, and the page says who', async ({
+  test('adds one seat by name, then renames it and moves it to a zone', async ({ page }) => {
+    await openAdd(page);
+    await page.getByRole('radio', { name: 'One seat' }).click();
+    await page.getByLabel('Seat label').fill('Window');
+    await page.getByLabel('Zone (optional)').fill('Quiet');
+    await page.getByRole('button', { name: 'Add seat', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText('Seat added');
+
+    await page.getByRole('button', { name: 'Edit seat Window' }).click();
+    await page.getByRole('textbox', { name: 'Seat label' }).last().fill('Window-2');
+    await page.getByRole('textbox', { name: 'Zone' }).last().fill('Loud');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('status')).toContainText('Seat updated');
+    await expect(page.getByRole('row', { name: /Window-2/ })).toContainText('Loud');
+  });
+
+  test('the list filters by search and status', async ({ page }) => {
+    await page.goto('/academic/seats');
+    await expect(page.getByTestId('seat-count')).toBeVisible({ timeout: 15_000 });
+    await page.getByLabel('Search seats').fill('A-1');
+    await expect(page.getByRole('row', { name: /A-1/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /A-2/ })).toHaveCount(0);
+    await page.getByLabel('Search seats').fill('no-such-seat');
+    await expect(page.getByText('No seats match these filters.')).toBeVisible();
+  });
+
+  test('selects several seats to take out of use, skipping a held one, then deletes them', async ({
+    page,
+  }) => {
+    await openAdd(page);
+    await page.getByLabel('Prefix').fill('K-');
+    await page.getByLabel('How many').fill('3');
+    await page.getByRole('button', { name: 'Add seats' }).click();
+    await expect(page.getByRole('status')).toContainText('3 added');
+
+    await page.getByLabel('Select seat K-1').check();
+    await page.getByLabel('Select seat K-2').check();
+    await page.getByLabel('Select seat A-1').check();
+    await expect(page.getByTestId('selected-count')).toContainText('3 seats selected');
+    await page.getByRole('button', { name: 'Take out of use', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText(
+      '2 seats taken out of use. Skipped because someone holds them: A-1.'
+    );
+    await expect(page.getByRole('row', { name: /K-1/ })).toContainText('Out of use');
+    await expect(page.getByRole('row', { name: /A-1/ })).toContainText('In use');
+    // The selection is cleared once the action is done.
+    await expect(page.getByTestId('selected-count')).toHaveCount(0);
+
+    for (const label of ['K-1', 'K-2', 'K-3']) {
+      await page.getByLabel(`Select seat ${label}`).check();
+    }
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByRole('status')).toContainText('3 seats deleted');
+    await expect(page.getByRole('row', { name: /K-1/ })).toHaveCount(0);
+  });
+
+  test('sets one zone on the selected seats', async ({ page }) => {
+    await openAdd(page);
+    await page.getByLabel('Prefix').fill('M-');
+    await page.getByLabel('How many').fill('2');
+    await page.getByRole('button', { name: 'Add seats' }).click();
+    await expect(page.getByRole('status')).toContainText('2 added');
+
+    await page.getByLabel('Select seat M-1').check();
+    await page.getByLabel('Select seat M-2').check();
+    await page.getByLabel('Zone for the selected').fill('Corner');
+    await page.getByRole('button', { name: 'Set zone' }).click();
+    await expect(page.getByRole('status')).toContainText('Zone changed on 2 seats');
+    await expect(page.getByRole('row', { name: /M-2/ })).toContainText('Corner');
+
+    // Tidy up so later specs see the seeded seats only.
+    for (const label of ['M-1', 'M-2']) await page.getByLabel(`Select seat ${label}`).check();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByRole('status')).toContainText('2 seats deleted');
+  });
+
+  test('a held seat shows who holds it, and cannot be taken out of use', async ({ page }) => {
+    await page.goto('/academic/seats');
+    const row = page.getByRole('row', { name: /A-1/ });
+    await expect(row).toContainText('Member One Study');
+    await expect(row).toContainText('Morning');
+    await expect(row.getByRole('button', { name: 'Take seat A-1 out of use' })).toBeDisabled();
+    await expect(row).toContainText('In use');
+  });
+
+  test('the summary counts held and free seats, and the filter and grouping follow', async ({
     page,
   }) => {
     await page.goto('/academic/seats');
-    const row = page.getByRole('row', { name: /A-1/ });
-    await row.getByRole('button', { name: 'Take out of use' }).click();
-    await expect(page.getByRole('alert')).toContainText('Member One Study');
-    await expect(row).toContainText('In use');
+    await expect(page.getByTestId('summary-held')).toBeVisible({ timeout: 15_000 });
+    // A-1 and B-4 are held in the seed.
+    await expect(page.getByTestId('summary-held')).toHaveText(/^[2-9]\d* held$|^\d{2,} held$/);
+
+    await page.getByLabel('Status').click();
+    await page.getByRole('option', { name: 'Held', exact: true }).click();
+    await expect(page.getByRole('row', { name: /A-1/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /A-3/ })).toHaveCount(0);
+
+    await page.getByLabel('Group by zone').check();
+    await expect(page.getByRole('button', { name: /Hall 1/ })).toBeVisible();
+    await page.getByRole('button', { name: /Hall 1/ }).click();
+    await expect(page.getByRole('row', { name: /A-1/ })).toHaveCount(0);
   });
 });
 

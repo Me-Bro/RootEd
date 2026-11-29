@@ -1,6 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatShiftHours, learnersWithoutSeat } from './studyCenter.js';
+import {
+  formatShiftHours,
+  learnersWithoutSeat,
+  seatRunLabels,
+  seatAddPreview,
+  nextSeatNumber,
+  seatZones,
+  filterSeats,
+  seatSummary,
+  groupSeatsByZone,
+  skippedSummary,
+  NO_ZONE,
+} from './studyCenter.js';
 
 test('shift hours show both ends, one end, or nothing', () => {
   assert.equal(formatShiftHours('06:00', '14:00'), '06:00–14:00');
@@ -116,4 +128,102 @@ test('apiError prefers a field message, then the server message, then the fallba
   assert.equal(apiError({ response: { data: { details: {} } } }, 'fallback'), 'fallback');
   assert.equal(apiError(new Error('network'), 'fallback'), 'fallback');
   assert.equal(apiError(undefined, 'fallback'), 'fallback');
+});
+
+const seatList = [
+  { label: 'A-1', zone: 'Silent', isActive: true },
+  { label: 'A-2', zone: 'Silent', isActive: false },
+  { label: 'B-7', isActive: true },
+];
+
+test('a run of seats is prefix plus number, empty for a bad count', () => {
+  assert.deepEqual(seatRunLabels({ prefix: ' A- ', count: '3', start: '4' }), [
+    'A-4',
+    'A-5',
+    'A-6',
+  ]);
+  assert.deepEqual(seatRunLabels({ count: 2 }), ['1', '2']);
+  assert.deepEqual(seatRunLabels({ prefix: 'A-', count: '' }), []);
+  assert.deepEqual(seatRunLabels({ prefix: 'A-', count: 0 }), []);
+});
+
+test('the add preview counts labels that already exist, ignoring case', () => {
+  const p = seatAddPreview(['a-1', 'A-3'], seatList);
+  assert.deepEqual(p.existing, ['a-1']);
+  assert.equal(p.created, 1);
+});
+
+test('the next number continues past the highest one with that prefix', () => {
+  assert.equal(nextSeatNumber(seatList, 'A-'), 3);
+  assert.equal(nextSeatNumber(seatList, 'B-'), 8);
+  assert.equal(nextSeatNumber(seatList, 'C-'), 1);
+  assert.equal(nextSeatNumber([{ label: 'A-1x' }], 'A-'), 1);
+});
+
+test('zones are distinct and sorted', () => {
+  assert.deepEqual(seatZones([...seatList, { label: 'C', zone: 'Alcove' }]), ['Alcove', 'Silent']);
+});
+
+test('seats filter by search, zone and status together', () => {
+  assert.equal(filterSeats(seatList, { search: 'silent' }).length, 2);
+  assert.equal(filterSeats(seatList, { zone: NO_ZONE }).length, 1);
+  assert.equal(filterSeats(seatList, { zone: 'Silent', status: 'inactive' })[0].label, 'A-2');
+  assert.equal(filterSeats(seatList, { status: 'active' }).length, 2);
+  assert.equal(filterSeats(seatList).length, 3);
+});
+
+const held = (name) => [{ name, sectionName: 'Morning' }];
+const withHolds = [
+  { label: 'A-1', zone: 'Silent', isActive: true, holds: held('Asha') },
+  { label: 'A-2', zone: 'Silent', isActive: true, holds: [] },
+  { label: 'A-3', zone: 'Silent', isActive: false, holds: [] },
+  { label: 'B-1', isActive: true, holds: [] },
+];
+
+test('seats filter to the held or the free ones among those in use', () => {
+  assert.deepEqual(
+    filterSeats(withHolds, { status: 'held' }).map((s) => s.label),
+    ['A-1']
+  );
+  assert.deepEqual(
+    filterSeats(withHolds, { status: 'free' }).map((s) => s.label),
+    ['A-2', 'B-1']
+  );
+  // Without holds loaded nothing counts as held.
+  assert.equal(filterSeats(seatList, { status: 'held' }).length, 0);
+});
+
+test('the summary counts held and free among in-use seats only', () => {
+  assert.deepEqual(seatSummary(withHolds), { total: 4, active: 3, outOfUse: 1, held: 1, free: 2 });
+  assert.deepEqual(seatSummary([]), { total: 0, active: 0, outOfUse: 0, held: 0, free: 0 });
+});
+
+test('seats group by zone with the unzoned ones last', () => {
+  const groups = groupSeatsByZone([
+    { label: 'B-1' },
+    { label: 'A-1', zone: 'Silent' },
+    { label: 'C-1', zone: 'Alcove' },
+    { label: 'A-2', zone: 'Silent' },
+  ]);
+  assert.deepEqual(
+    groups.map((g) => [g.zone, g.seats.map((s) => s.label)]),
+    [
+      ['Alcove', ['C-1']],
+      ['Silent', ['A-1', 'A-2']],
+      [null, ['B-1']],
+    ]
+  );
+});
+
+test('skipped seats are split by reason', () => {
+  assert.deepEqual(
+    skippedSummary([
+      { label: 'A-1', reason: 'held' },
+      { label: 'A-2', reason: 'used' },
+      { label: 'A-3', reason: 'held' },
+      { label: null, reason: 'notFound' },
+    ]),
+    { held: ['A-1', 'A-3'], used: ['A-2'], missing: 1 }
+  );
+  assert.deepEqual(skippedSummary(), { held: [], used: [], missing: 0 });
 });
