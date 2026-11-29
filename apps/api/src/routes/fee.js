@@ -442,8 +442,15 @@ router.get('/assignments', requirePermission('fees:read'), async (req, res, next
     if (req.query.studentId) filter.studentId = req.query.studentId;
     if (req.query.yearId) filter.academicYearId = req.query.yearId;
     if (req.query.status) filter.status = req.query.status;
+    // Study centers: only monthly/weekly plans (the dashboard setup checklist asks whether
+    // any member is on one). `limit` is applied only when passed, so existing callers still
+    // get every row.
+    if (req.query.hasPlan === 'true') filter.billing = { $exists: true };
+    const limit = Number.parseInt(req.query.limit, 10);
 
-    const assignments = await FeeAssignment.find(filter)
+    const query = FeeAssignment.find(filter);
+    if (Number.isFinite(limit)) query.limit(Math.min(Math.max(limit, 1), 100));
+    const assignments = await query
       .populate('studentId', 'firstName lastName admissionNo')
       .populate('feeStructureId', 'name components')
       .populate('academicYearId', 'name')

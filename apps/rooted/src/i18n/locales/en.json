@@ -407,7 +407,6 @@
       "hide": "Hide steps",
       "dismiss": "Dismiss",
       "progress": "{{done}} of {{total}} steps done",
-      "open": "Open",
       "done": "Done",
       "todo": "Not done yet",
       "years": {
@@ -449,6 +448,10 @@
       "seatMap": {
         "title": "Seat Map",
         "hint": "Open the seat map and give each member a seat in their shift."
+      },
+      "assignPlan": {
+        "title": "Put a member on a fee plan",
+        "hint": "Open a member, go to the Billing tab, and choose their plan and start date."
       },
       "collection": {
         "title": "Fee collection",
