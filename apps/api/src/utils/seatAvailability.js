@@ -3,6 +3,37 @@ export const bySeatLabel = (a, b) =>
   String(a.label).localeCompare(String(b.label), undefined, { numeric: true, sensitivity: 'base' });
 
 /**
+ * Each seat with `holds`: every active standing hold on it, in any shift, as
+ * `{ allocationId, studentId, name, sectionId, sectionName, startTime, endTime }`,
+ * earliest shift first. A seat nobody holds gets an empty list. Pure: the caller
+ * passes `holderName(studentId)` and `sectionOf(sectionId)` (a shift's name and hours).
+ */
+export function attachHolds(seats, allocations, { holderName, sectionOf }) {
+  const bySeat = new Map();
+  for (const a of allocations) {
+    const section = sectionOf(a.sectionId);
+    const hold = {
+      allocationId: a._id,
+      studentId: a.studentId,
+      name: holderName(a.studentId),
+      sectionId: a.sectionId,
+      sectionName: section?.name ?? null,
+      startTime: section?.startTime ?? null,
+      endTime: section?.endTime ?? null,
+    };
+    const key = String(a.seatId);
+    bySeat.set(key, [...(bySeat.get(key) ?? []), hold]);
+  }
+  const byShift = (a, b) =>
+    String(a.startTime ?? '').localeCompare(String(b.startTime ?? '')) ||
+    String(a.sectionName ?? '').localeCompare(String(b.sectionName ?? ''));
+  return seats.map((seat) => ({
+    ...seat,
+    holds: (bySeat.get(String(seat._id)) ?? []).sort(byShift),
+  }));
+}
+
+/**
  * Which seats are held in one shift, and how many are free for day passes.
  *
  * `shiftAllocations` are the active holds in the chosen shift; `anyAllocations`

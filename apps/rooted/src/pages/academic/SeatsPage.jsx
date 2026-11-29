@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,19 +15,22 @@ import { cn } from '../../lib/utils.js';
 import {
   apiError,
   filterSeats,
+  groupSeatsByZone,
   nextSeatNumber,
   NO_ZONE,
   seatAddPreview,
   seatRunLabels,
+  seatSummary,
   seatZones,
 } from '../../utils/studyCenter.js';
 
 const ALL = 'all';
 
 // Seat management: add one seat or a run of them, rename or re-zone a seat, and take
-// a chair out of use. Who holds a seat is the seat map's business; deactivating a
-// held seat is refused by the API with the holder's name. Staff without
-// students:write can look and filter but not change anything.
+// a chair out of use. Each seat shows who holds it in which shift (holding a seat is
+// the seat map's business). A held seat cannot be taken out of use: the button is off
+// here and the API refuses it with the holder's name. Staff without students:write
+// can look and filter but not change anything.
 export default function SeatsPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
@@ -44,13 +47,16 @@ export default function SeatsPage() {
   const [run, setRun] = useState({ prefix: '', count: '', start: '' });
   const [filters, setFilters] = useState({ search: '', zone: ALL, status: ALL });
   const [editing, setEditing] = useState(null);
+  const [grouped, setGrouped] = useState(false);
+  const [collapsed, setCollapsed] = useState([]);
 
   const seats = useQuery({
     queryKey: ['seats'],
-    queryFn: () => api.get('/academic/seats').then((r) => r.data),
+    queryFn: () => api.get('/academic/seats', { params: { include: 'holds' } }).then((r) => r.data),
   });
   const rows = seats.data ?? [];
   const zones = seatZones(rows);
+  const summary = seatSummary(rows);
 
   const addOpen = canWrite && (adding ?? (!seats.isLoading && rows.length === 0));
 
@@ -135,7 +141,126 @@ export default function SeatsPage() {
     zone: filters.zone === ALL ? '' : filters.zone,
     status: filters.status,
   });
+  const groups = groupSeatsByZone(shown);
+  const columns = 4 + (canWrite ? 1 : 0);
   const filtered = filters.search || filters.zone !== ALL || filters.status !== ALL;
+
+  const renderRow = (seat) => {
+    const isEditing = editing?.id === seat._id;
+    return (
+      <TableRow key={seat._id}>
+        <TableCell className="font-medium">
+          {isEditing ? (
+            <Input
+              aria-label={t('studyCenter.seats.label')}
+              maxLength={20}
+              value={editing.label}
+              onChange={(e) => setEditing((s) => ({ ...s, label: e.target.value }))}
+            />
+          ) : (
+            seat.label
+          )}
+        </TableCell>
+        <TableCell>
+          {isEditing ? (
+            <Input
+              aria-label={t('studyCenter.seats.zoneColumn')}
+              list="seat-zones"
+              maxLength={40}
+              value={editing.zone}
+              onChange={(e) => setEditing((s) => ({ ...s, zone: e.target.value }))}
+            />
+          ) : (
+            (seat.zone ?? '—')
+          )}
+        </TableCell>
+        <TableCell data-testid={`holders-${seat.label}`}>
+          {seat.holds?.length ? (
+            <ul className="flex flex-col gap-0.5">
+              {seat.holds.map((h) => (
+                <li key={h.allocationId} className="text-sm">
+                  {h.name}
+                  {h.sectionName && (
+                    <span className="text-xs text-muted-foreground"> · {h.sectionName}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )}
+        </TableCell>
+        <TableCell>
+          <Badge variant={seat.isActive ? 'success' : 'secondary'}>
+            {seat.isActive ? t('studyCenter.seats.inUse') : t('studyCenter.seats.outOfUse')}
+          </Badge>
+        </TableCell>
+        {canWrite && (
+          <TableCell className="text-right">
+            <div className="flex justify-end gap-2">
+              {isEditing ? (
+                <>
+                  <Button
+                    size="sm"
+                    disabled={!editing.label.trim() || save.isPending}
+                    onClick={() => saveEdit(seat)}
+                  >
+                    {t('common.save')}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setEditing(null)}>
+                    {t('common.cancel')}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={t('studyCenter.seats.editSeat', { label: seat.label })}
+                    onClick={() =>
+                      setEditing({ id: seat._id, label: seat.label, zone: seat.zone ?? '' })
+                    }
+                  >
+                    {t('common.edit')}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={t(
+                      seat.isActive
+                        ? 'studyCenter.seats.takeOutSeat'
+                        : 'studyCenter.seats.putBackSeat',
+                      { label: seat.label }
+                    )}
+                    disabled={
+                      (seat.isActive && Boolean(seat.holds?.length)) ||
+                      (setActive.isPending && setActive.variables?.id === seat._id)
+                    }
+                    title={
+                      seat.isActive && seat.holds?.length
+                        ? t('studyCenter.seats.heldNoTakeOut')
+                        : undefined
+                    }
+                    onClick={() =>
+                      setActive.mutate({
+                        id: seat._id,
+                        isActive: !seat.isActive,
+                        seatLabel: seat.label,
+                      })
+                    }
+                  >
+                    {seat.isActive
+                      ? t('studyCenter.seats.takeOut')
+                      : t('studyCenter.seats.putBack')}
+                  </Button>
+                </>
+              )}
+            </div>
+          </TableCell>
+        )}
+      </TableRow>
+    );
+  };
 
   const toggle = (value, text) => (
     <button
@@ -214,6 +339,28 @@ export default function SeatsPage() {
         <p role="status" className="text-sm text-muted-foreground">
           {notice}
         </p>
+      )}
+
+      {rows.length > 0 && (
+        <ul
+          className="flex flex-wrap gap-2"
+          aria-label={t('studyCenter.seats.summary')}
+          data-testid="seat-summary"
+        >
+          {[
+            ['total', summary.total],
+            ['active', summary.active],
+            ['held', summary.held],
+            ['free', summary.free],
+            ['outOfUse', summary.outOfUse],
+          ].map(([key, count]) => (
+            <li key={key}>
+              <Badge variant="secondary" data-testid={`summary-${key}`}>
+                {t(`studyCenter.seats.chip.${key}`, { count })}
+              </Badge>
+            </li>
+          ))}
+        </ul>
       )}
 
       {addOpen && (
@@ -328,21 +475,34 @@ export default function SeatsPage() {
           >
             <SelectItem value={ALL}>{t('studyCenter.seats.allStatuses')}</SelectItem>
             <SelectItem value="active">{t('studyCenter.seats.inUse')}</SelectItem>
+            <SelectItem value="held">{t('studyCenter.seats.filterHeld')}</SelectItem>
+            <SelectItem value="free">{t('studyCenter.seats.filterFree')}</SelectItem>
             <SelectItem value="inactive">{t('studyCenter.seats.outOfUse')}</SelectItem>
           </SelectField>
         </div>
       )}
 
       {rows.length > 0 && (
-        <p className="text-xs text-muted-foreground" data-testid="seat-count">
-          {t('studyCenter.seats.shownCount', { shown: shown.length, total: rows.length })}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-muted-foreground" data-testid="seat-count">
+            {t('studyCenter.seats.shownCount', { shown: shown.length, total: rows.length })}
+          </p>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={grouped}
+              onChange={(e) => setGrouped(e.target.checked)}
+            />
+            {t('studyCenter.seats.groupByZone')}
+          </label>
+        </div>
       )}
 
       <DataTable
         headers={[
           t('studyCenter.seats.label'),
           t('studyCenter.seats.zoneColumn'),
+          t('studyCenter.seats.heldBy'),
           t('common.status'),
           ...(canWrite ? [''] : []),
         ]}
@@ -352,98 +512,35 @@ export default function SeatsPage() {
         isEmpty={!seats.isLoading && !seats.isError && shown.length === 0}
         emptyMessage={filtered ? t('studyCenter.seats.noMatch') : t('studyCenter.seats.empty')}
       >
-        {shown.map((seat) => {
-          const isEditing = editing?.id === seat._id;
-          return (
-            <TableRow key={seat._id}>
-              <TableCell className="font-medium">
-                {isEditing ? (
-                  <Input
-                    aria-label={t('studyCenter.seats.label')}
-                    maxLength={20}
-                    value={editing.label}
-                    onChange={(e) => setEditing((s) => ({ ...s, label: e.target.value }))}
-                  />
-                ) : (
-                  seat.label
-                )}
-              </TableCell>
-              <TableCell>
-                {isEditing ? (
-                  <Input
-                    aria-label={t('studyCenter.seats.zoneColumn')}
-                    list="seat-zones"
-                    maxLength={40}
-                    value={editing.zone}
-                    onChange={(e) => setEditing((s) => ({ ...s, zone: e.target.value }))}
-                  />
-                ) : (
-                  (seat.zone ?? '—')
-                )}
-              </TableCell>
-              <TableCell>
-                <Badge variant={seat.isActive ? 'success' : 'secondary'}>
-                  {seat.isActive ? t('studyCenter.seats.inUse') : t('studyCenter.seats.outOfUse')}
-                </Badge>
-              </TableCell>
-              {canWrite && (
-                <TableCell className="text-right">
-                  <div className="flex justify-end gap-2">
-                    {isEditing ? (
-                      <>
-                        <Button
-                          size="sm"
-                          disabled={!editing.label.trim() || save.isPending}
-                          onClick={() => saveEdit(seat)}
-                        >
-                          {t('common.save')}
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={() => setEditing(null)}>
-                          {t('common.cancel')}
-                        </Button>
-                      </>
-                    ) : (
-                      <>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          aria-label={t('studyCenter.seats.editSeat', { label: seat.label })}
-                          onClick={() =>
-                            setEditing({ id: seat._id, label: seat.label, zone: seat.zone ?? '' })
-                          }
-                        >
-                          {t('common.edit')}
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          aria-label={t(
-                            seat.isActive
-                              ? 'studyCenter.seats.takeOutSeat'
-                              : 'studyCenter.seats.putBackSeat',
-                            { label: seat.label }
-                          )}
-                          disabled={setActive.isPending && setActive.variables?.id === seat._id}
-                          onClick={() =>
-                            setActive.mutate({
-                              id: seat._id,
-                              isActive: !seat.isActive,
-                              seatLabel: seat.label,
-                            })
-                          }
-                        >
-                          {seat.isActive
-                            ? t('studyCenter.seats.takeOut')
-                            : t('studyCenter.seats.putBack')}
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </TableCell>
-              )}
-            </TableRow>
-          );
-        })}
+        {grouped
+          ? groups.map((group) => {
+              const key = group.zone ?? NO_ZONE;
+              const open = !collapsed.includes(key);
+              return (
+                <Fragment key={key}>
+                  <TableRow className="bg-muted/30 hover:bg-muted/30">
+                    <TableCell colSpan={columns} className="py-2">
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        onClick={() =>
+                          setCollapsed((c) => (open ? [...c, key] : c.filter((k) => k !== key)))
+                        }
+                        className="flex w-full items-center gap-2 text-left text-sm font-semibold focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                      >
+                        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+                        {group.zone ?? t('studyCenter.seats.noZone')}
+                        <span className="text-xs font-normal text-muted-foreground">
+                          {t('studyCenter.seats.zoneSeatCount', { count: group.seats.length })}
+                        </span>
+                      </button>
+                    </TableCell>
+                  </TableRow>
+                  {open && group.seats.map(renderRow)}
+                </Fragment>
+              );
+            })
+          : shown.map(renderRow)}
       </DataTable>
     </div>
   );

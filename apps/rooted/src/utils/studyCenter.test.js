@@ -8,6 +8,8 @@ import {
   nextSeatNumber,
   seatZones,
   filterSeats,
+  seatSummary,
+  groupSeatsByZone,
   NO_ZONE,
 } from './studyCenter.js';
 
@@ -167,4 +169,47 @@ test('seats filter by search, zone and status together', () => {
   assert.equal(filterSeats(seatList, { zone: 'Silent', status: 'inactive' })[0].label, 'A-2');
   assert.equal(filterSeats(seatList, { status: 'active' }).length, 2);
   assert.equal(filterSeats(seatList).length, 3);
+});
+
+const held = (name) => [{ name, sectionName: 'Morning' }];
+const withHolds = [
+  { label: 'A-1', zone: 'Silent', isActive: true, holds: held('Asha') },
+  { label: 'A-2', zone: 'Silent', isActive: true, holds: [] },
+  { label: 'A-3', zone: 'Silent', isActive: false, holds: [] },
+  { label: 'B-1', isActive: true, holds: [] },
+];
+
+test('seats filter to the held or the free ones among those in use', () => {
+  assert.deepEqual(
+    filterSeats(withHolds, { status: 'held' }).map((s) => s.label),
+    ['A-1']
+  );
+  assert.deepEqual(
+    filterSeats(withHolds, { status: 'free' }).map((s) => s.label),
+    ['A-2', 'B-1']
+  );
+  // Without holds loaded nothing counts as held.
+  assert.equal(filterSeats(seatList, { status: 'held' }).length, 0);
+});
+
+test('the summary counts held and free among in-use seats only', () => {
+  assert.deepEqual(seatSummary(withHolds), { total: 4, active: 3, outOfUse: 1, held: 1, free: 2 });
+  assert.deepEqual(seatSummary([]), { total: 0, active: 0, outOfUse: 0, held: 0, free: 0 });
+});
+
+test('seats group by zone with the unzoned ones last', () => {
+  const groups = groupSeatsByZone([
+    { label: 'B-1' },
+    { label: 'A-1', zone: 'Silent' },
+    { label: 'C-1', zone: 'Alcove' },
+    { label: 'A-2', zone: 'Silent' },
+  ]);
+  assert.deepEqual(
+    groups.map((g) => [g.zone, g.seats.map((s) => s.label)]),
+    [
+      ['Alcove', ['C-1']],
+      ['Silent', ['A-1', 'A-2']],
+      [null, ['B-1']],
+    ]
+  );
 });

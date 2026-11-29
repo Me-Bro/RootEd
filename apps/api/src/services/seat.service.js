@@ -4,7 +4,7 @@ import { Student } from '../models/Student.js';
 import { Section } from '../models/Section.js';
 import { Enrollment } from '../models/Enrollment.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { buildAvailability, bulkLabels } from '../utils/seatAvailability.js';
+import { attachHolds, buildAvailability, bulkLabels } from '../utils/seatAvailability.js';
 import { fullName } from '../utils/fullName.js';
 import { shiftsOverlap } from '../utils/shiftOverlap.js';
 
@@ -45,6 +45,31 @@ export async function createSeats(tenantId, { prefix, count, start, zone }) {
     );
   }
   return { created: fresh.length, skipped: labels.length - fresh.length };
+}
+
+/**
+ * `seats` with who holds each one, in every shift (see attachHolds). Reads the active
+ * allocations once, so the seat list can show holders without a call per seat.
+ */
+export async function withSeatHolds(tenantId, seats) {
+  const allocations = await SeatAllocation.find({ tenantId, status: 'active' }).lean();
+  if (allocations.length === 0) return seats.map((seat) => ({ ...seat, holds: [] }));
+  const [students, sections] = await Promise.all([
+    Student.find(
+      { tenantId, _id: { $in: allocations.map((a) => a.studentId) } },
+      'firstName lastName'
+    ).lean(),
+    Section.find(
+      { tenantId, _id: { $in: allocations.map((a) => a.sectionId) } },
+      SHIFT_FIELDS
+    ).lean(),
+  ]);
+  const names = new Map(students.map((s) => [String(s._id), fullName(s)]));
+  const sectionById = new Map(sections.map((s) => [String(s._id), s]));
+  return attachHolds(seats, allocations, {
+    holderName: (id) => names.get(String(id)) ?? 'another learner',
+    sectionOf: (id) => sectionById.get(String(id)),
+  });
 }
 
 /** Seats of one shift with who holds each, and the day-pass pool size. */

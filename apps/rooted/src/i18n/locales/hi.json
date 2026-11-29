@@ -2543,7 +2543,23 @@
       "putBackSeat": "सीट {{label}} को फिर उपयोग में लाएँ",
       "takeOutDone": "सीट {{label}} उपयोग से हटा दी गई।",
       "putBackDone": "सीट {{label}} फिर उपयोग में है।",
-      "saved": "सीट अपडेट हो गई।"
+      "saved": "सीट अपडेट हो गई।",
+      "heldBy": "किसके पास",
+      "heldNoTakeOut": "इस सीट पर किसी का कब्ज़ा है। पहले उसकी सीट खत्म करें या बदलें।",
+      "filterHeld": "रुकी हुई",
+      "filterFree": "खाली (उपयोग में, किसी के पास नहीं)",
+      "groupByZone": "क्षेत्र के अनुसार समूह",
+      "zoneSeatCount_one": "{{count}} सीट",
+      "zoneSeatCount_other": "{{count}} सीटें",
+      "summary": "सीटों का सारांश",
+      "chip": {
+        "total_one": "{{count}} सीट",
+        "total_other": "{{count}} सीटें",
+        "active": "{{count}} उपयोग में",
+        "held": "{{count}} रुकी हुई",
+        "free": "{{count}} खाली",
+        "outOfUse": "{{count}} उपयोग से बाहर"
+      }
     },
     "seatMap": {
       "title": "सीट मैप",

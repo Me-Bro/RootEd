@@ -115,7 +115,8 @@ export function seatZones(seats) {
 }
 
 // Seats matching a search (label or zone), a zone ('' = all, NO_ZONE = none set)
-// and a status ('all' | 'active' | 'inactive').
+// and a status: 'all', 'active', 'inactive', or (of the in-use seats, by their
+// `holds`) 'held' and 'free'.
 export const NO_ZONE = '__none__';
 export function filterSeats(seats, { search = '', zone = '', status = 'all' } = {}) {
   const q = search.trim().toLowerCase();
@@ -125,6 +126,36 @@ export function filterSeats(seats, { search = '', zone = '', status = 'all' } = 
     if (zone && zone !== NO_ZONE && s.zone !== zone) return false;
     if (status === 'active' && !s.isActive) return false;
     if (status === 'inactive' && s.isActive) return false;
+    if (status === 'held' && !(s.isActive && s.holds?.length)) return false;
+    if (status === 'free' && !(s.isActive && !s.holds?.length)) return false;
     return true;
   });
+}
+
+// Counts for the chips above the seat list. A held seat is an in-use seat somebody
+// holds in at least one shift; a seat out of use is never counted as held or free.
+export function seatSummary(seats) {
+  const active = seats.filter((s) => s.isActive);
+  const held = active.filter((s) => s.holds?.length).length;
+  return {
+    total: seats.length,
+    active: active.length,
+    outOfUse: seats.length - active.length,
+    held,
+    free: active.length - held,
+  };
+}
+
+// Seats grouped by zone, zone names in order with the seats that have none last.
+// Each group is { zone, seats } (zone is null for the unzoned group).
+export function groupSeatsByZone(seats) {
+  const groups = new Map();
+  for (const s of seats) {
+    const key = s.zone || null;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(s);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === null) - (b === null) || String(a).localeCompare(String(b)))
+    .map(([zone, list]) => ({ zone, seats: list }));
 }

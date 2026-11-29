@@ -2543,7 +2543,23 @@
       "putBackSeat": "Put seat {{label}} back in use",
       "takeOutDone": "Seat {{label}} taken out of use.",
       "putBackDone": "Seat {{label}} is back in use.",
-      "saved": "Seat updated."
+      "saved": "Seat updated.",
+      "heldBy": "Held by",
+      "heldNoTakeOut": "Someone holds this seat. End or move their seat first.",
+      "filterHeld": "Held",
+      "filterFree": "Free (in use, nobody holds it)",
+      "groupByZone": "Group by zone",
+      "zoneSeatCount_one": "{{count}} seat",
+      "zoneSeatCount_other": "{{count}} seats",
+      "summary": "Seat summary",
+      "chip": {
+        "total_one": "{{count}} seat",
+        "total_other": "{{count}} seats",
+        "active": "{{count}} in use",
+        "held": "{{count}} held",
+        "free": "{{count}} free",
+        "outOfUse": "{{count}} out of use"
+      }
     },
     "seatMap": {
       "title": "Seat map",

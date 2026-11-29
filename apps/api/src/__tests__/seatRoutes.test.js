@@ -442,6 +442,24 @@ describe('standing allocations', () => {
     ]);
   });
 
+  test('the seat list can include who holds each seat, in which shift', async () => {
+    const plain = await call('get', '/academic/seats', 'teacher');
+    expect(plain.body[0]).not.toHaveProperty('holds');
+
+    const res = await call('get', '/academic/seats?include=holds', 'teacher');
+    expect(res.status).toBe(200);
+    const a1 = res.body.find((s) => s.label === 'A-1');
+    expect(a1.holds.map((h) => [h.sectionName, h.name])).toContainEqual(['Morning', 'Asha Study']);
+    // Earliest shift first, and each hold carries its shift's hours.
+    const starts = a1.holds.map((h) => h.startTime ?? '');
+    expect(starts).toEqual([...starts].sort());
+    expect(a1.holds[0]).toEqual(
+      expect.objectContaining({ allocationId: expect.anything(), studentId: expect.anything() })
+    );
+    // A seat nobody holds comes back with an empty list.
+    expect(res.body.find((s) => s.label === 'A-3').holds).toEqual([]);
+  });
+
   test('a seat that is held cannot be taken out of use, and says who holds it', async () => {
     const a1 = await seatByLabel('A-1');
     const res = await call('patch', `/academic/seats/${a1._id}`, 'owner', { isActive: false });

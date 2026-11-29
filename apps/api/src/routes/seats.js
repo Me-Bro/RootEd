@@ -22,6 +22,7 @@ import {
   endAllocation,
   moveAllocation,
   assertSeatCanBeDeactivated,
+  withSeatHolds,
 } from '../services/seat.service.js';
 import { auditLog } from '../services/audit.service.js';
 
@@ -48,8 +49,9 @@ router.get('/seats', requirePermission('students:read'), async (req, res, next) 
     if (req.query.zone) filter.zone = req.query.zone;
     if (req.query.active === 'true') filter.isActive = true;
     if (req.query.active === 'false') filter.isActive = false;
-    const seats = await Seat.find(filter).lean();
-    res.json(seats.sort(bySeatLabel));
+    const seats = (await Seat.find(filter).lean()).sort(bySeatLabel);
+    // Opt-in: each seat also carries `holds`, who has it in which shift.
+    res.json(req.query.include === 'holds' ? await withSeatHolds(req.tenant._id, seats) : seats);
   } catch (err) {
     next(err);
   }

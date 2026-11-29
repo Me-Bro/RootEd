@@ -163,14 +163,32 @@ test.describe('seat management', () => {
     await expect(page.getByText('No seats match these filters.')).toBeVisible();
   });
 
-  test('a seat someone holds cannot be taken out of use, and the page says who', async ({
+  test('a held seat shows who holds it, and cannot be taken out of use', async ({ page }) => {
+    await page.goto('/academic/seats');
+    const row = page.getByRole('row', { name: /A-1/ });
+    await expect(row).toContainText('Member One Study');
+    await expect(row).toContainText('Morning');
+    await expect(row.getByRole('button', { name: 'Take seat A-1 out of use' })).toBeDisabled();
+    await expect(row).toContainText('In use');
+  });
+
+  test('the summary counts held and free seats, and the filter and grouping follow', async ({
     page,
   }) => {
     await page.goto('/academic/seats');
-    const row = page.getByRole('row', { name: /A-1/ });
-    await row.getByRole('button', { name: 'Take seat A-1 out of use' }).click();
-    await expect(page.getByRole('alert')).toContainText('Member One Study');
-    await expect(row).toContainText('In use');
+    await expect(page.getByTestId('summary-held')).toBeVisible({ timeout: 15_000 });
+    // A-1 and B-4 are held in the seed.
+    await expect(page.getByTestId('summary-held')).toHaveText(/^[2-9]\d* held$|^\d{2,} held$/);
+
+    await page.getByLabel('Status').click();
+    await page.getByRole('option', { name: 'Held', exact: true }).click();
+    await expect(page.getByRole('row', { name: /A-1/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /A-3/ })).toHaveCount(0);
+
+    await page.getByLabel('Group by zone').check();
+    await expect(page.getByRole('button', { name: /Hall 1/ })).toBeVisible();
+    await page.getByRole('button', { name: /Hall 1/ }).click();
+    await expect(page.getByRole('row', { name: /A-1/ })).toHaveCount(0);
   });
 });
 
