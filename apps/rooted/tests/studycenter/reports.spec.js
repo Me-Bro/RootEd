@@ -81,6 +81,6 @@ test.describe('a member', () => {
     const visits = page.getByTestId('my-visits');
     await expect(visits).toBeVisible({ timeout: 15_000 });
     await expect(visits).toContainText(/This month: \d+ visits?/);
-    await expect(page.getByTestId('my-open-hours')).toContainText('Open 06:00 to 22:00');
+    await expect(page.getByTestId('my-open-hours')).toContainText('Open 00:00 to 23:59');
   });
 });

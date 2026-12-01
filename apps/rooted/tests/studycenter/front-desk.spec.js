@@ -4,18 +4,10 @@ import { STUDY_AUTH_STATES } from '../fixtures/auth.js';
 // TICKET-009: the front desk is one screen: learner list, one-tap check-in and
 // check-out, a live seat map, today's activity and (owner only) check out everyone.
 //
-// The API decides "open" from the server's clock, which a browser spec cannot move,
-// so these run only while the seeded centre (06:00-22:00 IST) is open. Out-of-hours
+// The API decides "open" from the server's clock, which a browser spec cannot move, so the
+// seeded centre is open 00:00-23:59 (seed-test-data.js) and these run at any hour. Out-of-hours
 // entry, the owner override and the auto-close sweeper are covered by the Jest suite
 // (visitRoutes.test.js) with a fixed clock.
-const istHour = Number(
-  new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Kolkata',
-    hour: '2-digit',
-    hourCycle: 'h23',
-  }).format(new Date())
-);
-const centreIsOpen = istHour >= 6 && istHour < 22;
 
 const row = (page, name) => page.getByTestId(`learner-${name}`);
 const tile = (page, label) => page.getByTestId(`desk-seat-${label}`);
@@ -29,7 +21,6 @@ async function openDesk(page) {
 }
 
 test.describe('front desk', () => {
-  test.skip(!centreIsOpen, 'the seeded centre is closed right now (06:00-22:00 IST)');
   test.use({ storageState: STUDY_AUTH_STATES.desk });
   test.describe.configure({ mode: 'serial' });
 
@@ -152,26 +143,5 @@ test.describe('front desk', () => {
   });
 });
 
-test.describe('check out everyone (owner)', () => {
-  test.skip(!centreIsOpen, 'the seeded centre is closed right now (06:00-22:00 IST)');
-  test.use({ storageState: STUDY_AUTH_STATES.owner });
-  test.describe.configure({ mode: 'serial' });
-
-  test('the owner closes the day and the visits are marked as closed by the owner (AC6)', async ({
-    page,
-  }) => {
-    await openDesk(page);
-    await row(page, 'Member One Study')
-      .getByRole('button', { name: 'Check in', exact: true })
-      .click();
-    await expect(page.getByTestId('checkin-done')).toContainText('checked in');
-
-    await page.getByRole('button', { name: 'Check out everyone' }).click();
-    await page.getByRole('button', { name: 'Check everyone out' }).click();
-
-    await expect(page.getByTestId('checkin-done')).toContainText('Checked out');
-    await expect(page.getByTestId('stat-inside')).toContainText('0');
-    await expect(page.getByTestId('desk-activity')).toContainText('Closed by owner');
-    await expect(tile(page, 'A-1')).toHaveAttribute('data-state', 'held');
-  });
-});
+// "Check out everyone (owner)" (AC6) lives in closing/close-the-day.spec.js: it acts on the whole
+// centre, so it runs alone in the `studycenter-closing` project.
