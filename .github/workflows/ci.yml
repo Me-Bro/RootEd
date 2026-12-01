@@ -150,6 +150,15 @@ jobs:
         if: always()
         run: pnpm --filter rooted exec playwright test --project=axe
 
+      # The study-center tenant (orgType study_center) shares routes, nav and pages with
+      # schools, so a change made for any org can break it. It has its own Vite instance and
+      # tenant, started by Playwright's webServer, and its data is untouched by the school
+      # specs above, so the seed from the start of this job is still fresh. Both projects:
+      # `studycenter-closing` runs the specs that act on the whole centre, alone, afterwards.
+      - name: Run study center e2e
+        if: always()
+        run: pnpm --filter rooted test:studycenter
+
       # The portal (RR Cloud Career Catalyst) is a separate app on the same API;
       # its Playwright config starts its own vite server on :5174, which proxies
       # to the API started above.
