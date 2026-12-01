@@ -215,6 +215,31 @@ const call = (key, orgType) => {
     .send({});
 };
 
+describe('the gates themselves', () => {
+  const run = (gate, tenant) => {
+    const next = jest.fn();
+    gate({ tenant }, {}, next);
+    return next.mock.calls[0][0];
+  };
+
+  test('both refuse a request with no tenant, as a 400', () => {
+    for (const gate of [requireSeatsOrg, rejectSeatsOrg]) {
+      expect(run(gate, undefined)).toMatchObject({ status: 400 });
+    }
+  });
+
+  test.each([...OTHER_ORGS, 'study_center'])(
+    'for a %s, exactly one of the two gates lets it through',
+    (orgType) => {
+      const seatsOnly = run(requireSeatsOrg, { orgType });
+      const rollCallOnly = run(rejectSeatsOrg, { orgType });
+      expect([seatsOnly === undefined, rollCallOnly === undefined]).toEqual(
+        orgType === 'study_center' ? [true, false] : [false, true]
+      );
+    }
+  );
+});
+
 describe('which routes carry a gate', () => {
   test('the seats-only routes are exactly the reviewed list', () => {
     expect(gatedKeys('seats')).toEqual(SEATS_ONLY_ROUTES);
