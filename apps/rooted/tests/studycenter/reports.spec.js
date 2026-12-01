@@ -8,12 +8,13 @@ import { STUDY_AUTH_STATES } from '../fixtures/auth.js';
 test.describe('reports', () => {
   test.use({ storageState: STUDY_AUTH_STATES.owner });
 
-  test('shows seats right now, held by members, and the day-pass pool', async ({ page }) => {
+  // Day passes are hidden in the UI since #190: the report shows no pool stat and no sales.
+  test('shows seats right now and held by members, and no day-pass pool', async ({ page }) => {
     await page.goto('/academic/study-center-reports');
     await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('stat-inside')).toContainText('/');
     await expect(page.getByTestId('stat-held')).toBeVisible();
-    await expect(page.getByTestId('stat-pool')).toContainText('/');
+    await expect(page.getByTestId('stat-pool')).toHaveCount(0);
     await expect(page.getByRole('row', { name: /Morning/ })).toBeVisible();
     await expect(page.getByRole('row', { name: /Evening/ })).toBeVisible();
   });
@@ -46,23 +47,22 @@ test.describe('reports', () => {
     await expect(none.or(row)).toBeVisible();
   });
 
-  test('shows day pass sales per day with a total', async ({ page }) => {
+  test('has no day pass sales section while day passes are hidden', async ({ page }) => {
     await page.goto('/academic/study-center-reports');
-    await expect(page.getByTestId('sales-total')).toContainText(/\d+ passes, /, {
-      timeout: 15_000,
-    });
+    await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('sales-total')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Day pass sales' })).toHaveCount(0);
   });
 });
 
 test.describe('the front desk', () => {
   test.use({ storageState: STUDY_AUTH_STATES.desk });
 
-  test('may read the visit reports, and sees the sales too (the desk holds fees:read)', async ({
-    page,
-  }) => {
+  test('may read the visit reports (no day pass sales are shown)', async ({ page }) => {
     await page.goto('/academic/study-center-reports');
     await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('heading', { name: 'Day pass sales' })).toBeVisible();
+    await expect(page.getByTestId('stat-inside')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Day pass sales' })).toHaveCount(0);
   });
 });
 

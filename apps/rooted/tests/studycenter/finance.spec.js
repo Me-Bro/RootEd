@@ -31,7 +31,8 @@ test.describe('the owner', () => {
     await expect(page.getByTestId('finance-categories').getByText('Electricity')).toBeVisible({
       timeout: 15_000,
     });
-    await page.getByLabel('Month').fill(monthAgo(1).key);
+    // Not getByLabel('Month'): the page has a second control whose label contains "Month".
+    await page.locator('#finance-month').fill(monthAgo(1).key);
     const categories = page.getByTestId('finance-categories');
     await expect(categories.getByText('Electricity')).toHaveCount(0);
     await expect(categories.getByText('Rent')).toBeVisible();

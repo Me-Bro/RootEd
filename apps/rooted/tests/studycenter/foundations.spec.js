@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { STUDY_AUTH_STATES } from '../fixtures/auth.js';
+import { setTime } from '../support/timeInput.js';
 
 // Phase 1 of TICKET-007: the study-center tenant is reachable, its nav leaves out
 // what a seat business has no use for, and the owner (only) can set the centre's
@@ -31,20 +32,21 @@ test.describe('study center owner', () => {
       timeout: 15_000,
     });
 
-    await page.getByLabel('Opens at').fill('07:00');
-    await page.getByLabel('Closes at').fill('21:30');
+    await setTime(page, 'Opens at', '07:00');
+    await setTime(page, 'Closes at', '21:30');
     await page.getByRole('radio', { name: /The front desk too/ }).check();
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('status')).toContainText('Settings saved');
 
     await page.reload();
-    await expect(page.getByLabel('Opens at')).toHaveValue('07:00');
-    await expect(page.getByLabel('Closes at')).toHaveValue('21:30');
+    // The box shows the 12-hour text; the AM/PM select carries the rest.
+    await expect(page.getByLabel('Opens at', { exact: true })).toHaveValue('07:00');
+    await expect(page.getByLabel('Closes at', { exact: true })).toHaveValue('09:30');
     await expect(page.getByRole('radio', { name: /The front desk too/ })).toBeChecked();
 
     // Put the defaults back so other specs see the seeded state.
-    await page.getByLabel('Opens at').fill('06:00');
-    await page.getByLabel('Closes at').fill('22:00');
+    await setTime(page, 'Opens at', '06:00');
+    await setTime(page, 'Closes at', '22:00');
     await page.getByRole('radio', { name: /Only the owner/ }).check();
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('status')).toContainText('Settings saved');
@@ -52,8 +54,8 @@ test.describe('study center owner', () => {
 
   test('a closing time before the opening time is refused with a message', async ({ page }) => {
     await page.goto('/tenant/centre');
-    await page.getByLabel('Opens at').fill('20:00');
-    await page.getByLabel('Closes at').fill('08:00');
+    await setTime(page, 'Opens at', '20:00');
+    await setTime(page, 'Closes at', '08:00');
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('alert')).toContainText(/later than opening/i);
   });
