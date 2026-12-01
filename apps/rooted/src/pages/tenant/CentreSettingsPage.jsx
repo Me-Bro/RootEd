@@ -7,11 +7,9 @@ import { Card, CardContent } from '../../components/ui/Card.jsx';
 import { PageHeader } from '../../components/ui/PageHeader.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Input } from '../../components/ui/Input.jsx';
-import { apiError } from '../../utils/studyCenter.js';
+import { apiError, numberOrUndefined, roundCoord } from '../../utils/studyCenter.js';
 
 const POLICIES = ['owner', 'desk', 'staff'];
-
-const numberOrUndefined = (v) => (v === '' || Number.isNaN(Number(v)) ? undefined : Number(v));
 
 // Opening hours and who may give a discount, for a study center. The API fills in
 // defaults, so an unsaved value is never blank here.
@@ -59,8 +57,8 @@ export default function CentreSettingsPage() {
       (pos) => {
         setLocating(false);
         change({
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
+          lat: roundCoord(pos.coords.latitude),
+          lng: roundCoord(pos.coords.longitude),
         });
       },
       () => {
