@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 const STUDY_CENTER_URL = 'http://127.0.0.1:5175';
 const STUDY_CENTER_SPECS = /[\\/]tests[\\/]studycenter[\\/]/;
+const STUDY_CENTER_CLOSING = /[\\/]tests[\\/]studycenter[\\/]closing[\\/].*\.spec\.js$/;
 
 export default defineConfig({
   testDir: './tests',
@@ -75,7 +76,18 @@ export default defineConfig({
     {
       name: 'studycenter',
       testMatch: /[\\/]tests[\\/]studycenter[\\/].*\.spec\.js$/,
+      testIgnore: STUDY_CENTER_CLOSING,
       dependencies: ['setup-studycenter'],
+      use: { ...devices['Desktop Chrome'], baseURL: STUDY_CENTER_URL },
+    },
+    // Specs that act on everyone in the centre at once ("check out everyone"). They would
+    // check out a learner another spec has just checked in, so they run alone, after the whole
+    // studycenter project. Run both: `--project=studycenter --project=studycenter-closing`,
+    // or just `--project=studycenter-closing`, which pulls the others in as dependencies.
+    {
+      name: 'studycenter-closing',
+      testMatch: STUDY_CENTER_CLOSING,
+      dependencies: ['studycenter'],
       use: { ...devices['Desktop Chrome'], baseURL: STUDY_CENTER_URL },
     },
   ],

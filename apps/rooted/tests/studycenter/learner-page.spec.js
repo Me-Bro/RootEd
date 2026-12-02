@@ -10,17 +10,6 @@ import { STUDY_AUTH_STATES } from '../fixtures/auth.js';
 
 const AADHAAR = '234567890124';
 
-const istHour = Number(
-  new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Kolkata',
-    hour: '2-digit',
-    hourCycle: 'h23',
-  }).format(new Date())
-);
-// The API decides "open" from the server's clock; check-in only works while the seeded
-// centre (06:00-22:00 IST) is open.
-const centreIsOpen = istHour >= 6 && istHour < 22;
-
 const daysAgo = (days) => {
   const d = new Date(Date.now() - days * 86_400_000);
   const pad = (n) => String(n).padStart(2, '0');
@@ -141,7 +130,6 @@ test.describe('the owner manages a new learner from their page', () => {
   });
 
   test('the learner is checked in and out from the Visits tab', async ({ page }) => {
-    test.skip(!centreIsOpen, 'the seeded centre is closed right now (06:00-22:00 IST)');
     await page.goto(`${learnerUrl}?tab=visits`);
     await expect(page.getByRole('button', { name: 'Check in', exact: true })).toBeEnabled({
       timeout: 15_000,
@@ -173,7 +161,8 @@ test.describe('the owner manages a new learner from their page', () => {
       /Paid .*500.* by Cash/,
       /Payment of .*500.* refunded/,
       'Discount added: Scholar',
-      ...(centreIsOpen ? [/Checked in on seat/, /Checked out from seat/] : []),
+      /Checked in on seat/,
+      /Checked out from seat/,
     ];
     for (const text of expected) {
       await expect(async () => {

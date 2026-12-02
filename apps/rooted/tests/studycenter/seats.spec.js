@@ -147,7 +147,8 @@ test.describe('seat management', () => {
 
     await page.getByRole('button', { name: 'Edit seat Window' }).click();
     await page.getByRole('textbox', { name: 'Seat label' }).last().fill('Window-2');
-    await page.getByRole('textbox', { name: 'Zone' }).last().fill('Loud');
+    // The zone box is bound to a datalist, so it is a combobox, not a textbox.
+    await page.getByLabel('Zone', { exact: true }).last().fill('Loud');
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('status')).toContainText('Seat updated');
     await expect(page.getByRole('row', { name: /Window-2/ })).toContainText('Loud');

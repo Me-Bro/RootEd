@@ -389,6 +389,9 @@ async function run() {
         locale: 'en',
         timezone: 'Asia/Kolkata',
         currency: 'INR',
+        // Open all day: the API decides "open" from the server's clock, which a browser spec
+        // cannot move, so any other hours would make check-in specs depend on the time they run.
+        settings: { centre: { openTime: '00:00', closeTime: '23:59' } },
       })
     ).toObject();
   }

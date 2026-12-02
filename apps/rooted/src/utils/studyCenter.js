@@ -79,6 +79,13 @@ export function apiError(err, fallback) {
   return first || err?.response?.data?.error || fallback;
 }
 
+// A number field's value for the API: blank or not a number is left out (undefined).
+export const numberOrUndefined = (v) =>
+  v === '' || Number.isNaN(Number(v)) ? undefined : Number(v);
+
+// A coordinate as the centre settings store it: six decimals (about 10 cm).
+export const roundCoord = (value) => Number(value.toFixed(6));
+
 // The labels a run of seats will get. Mirrors the API's bulkLabels: prefix + number.
 export function seatRunLabels({ prefix = '', count, start = 1 }) {
   const n = Number(count);

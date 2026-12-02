@@ -33,7 +33,10 @@ test.describe('the owner', () => {
   test('a learner who owes nothing is not listed', async ({ page }) => {
     await page.goto('/fee/pending');
     await page.getByLabel('Search').fill('Member Two');
-    await expect(page.getByText('No learner owes anything.')).toBeVisible({ timeout: 15_000 });
+    // The empty message renders twice (mobile card, desktop table cell); the cell is the visible one.
+    await expect(page.getByRole('cell', { name: 'No learner owes anything.' })).toBeVisible({
+      timeout: 15_000,
+    });
   });
 
   test('search also finds a learner by phone', async ({ page }) => {
