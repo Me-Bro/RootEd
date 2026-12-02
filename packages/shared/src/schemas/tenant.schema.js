@@ -1,12 +1,19 @@
 import { z } from 'zod';
-import { ORG_TYPES } from '../constants/index.js';
+import { ORG_TYPES, LEGACY_ORG_TYPE_ALIASES } from '../constants/index.js';
+
+// An orgType in a request body: the current keys, plus the retired tuition/coaching
+// keys mapped onto the merged one.
+export const orgTypeInputSchema = z.preprocess(
+  (v) => (typeof v === 'string' ? (LEGACY_ORG_TYPE_ALIASES[v] ?? v) : v),
+  z.enum(ORG_TYPES)
+);
 
 // Self-serve creation takes no subdomain: tenant hostnames need a manual DNS
 // route in the deployment that actually runs, so an API-allocated one would
 // resolve to nothing. See ADR 005 §12.1.
 export const createOrganizationSchema = z.object({
   name: z.string().trim().min(2).max(120),
-  orgType: z.enum(ORG_TYPES),
+  orgType: orgTypeInputSchema,
   locale: z.string().trim().max(10).optional(),
   timezone: z.string().trim().max(60).optional(),
   currency: z.string().trim().length(3).optional(),

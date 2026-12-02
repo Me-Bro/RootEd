@@ -2,7 +2,6 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import {
-  ORG_TYPES,
   PLANS,
   DEFAULT_PLAN,
   ALL_MODULES,
@@ -23,7 +22,11 @@ import { User } from '../models/User.js';
 import { getPortalHost } from '../config/env.js';
 import { issueEmailVerification } from '../services/identity.service.js';
 import { sendEmailVerification } from '../services/email.service.js';
-import { feedbackStatusUpdateSchema, enquiryStatusUpdateSchema } from '@rooted/shared/schemas';
+import {
+  feedbackStatusUpdateSchema,
+  enquiryStatusUpdateSchema,
+  orgTypeInputSchema,
+} from '@rooted/shared/schemas';
 import { buildFeedbackFilter } from '../utils/feedbackFilter.js';
 import { isValidFeedbackStatusTransition } from '../services/feedbackStatusTransitions.js';
 import {
@@ -53,7 +56,7 @@ const createTenantSchema = z.object({
       .optional()
   ),
   plan: z.enum(PLANS).default(DEFAULT_PLAN),
-  orgType: z.enum(ORG_TYPES).default('school'),
+  orgType: orgTypeInputSchema.default('school'),
   adminEmail: z.string().email(),
   adminPassword: z.string().min(8).optional(),
   locale: z.string().default('en'),

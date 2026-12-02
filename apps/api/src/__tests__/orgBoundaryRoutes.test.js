@@ -70,7 +70,7 @@ const MOUNTS = [
 ];
 
 const GATE_MESSAGE = 'Not available for this organization type';
-const OTHER_ORGS = ['school', 'college', 'tuition_center', 'coaching_center'];
+const OTHER_ORGS = ['school', 'college', 'coaching_tuition_center'];
 const ANY_ID = '64b64b64b64b64b64b64b64b';
 
 // Walks a router's own stack. A router-level `use(requireSeatsOrg)` gates every route after it.

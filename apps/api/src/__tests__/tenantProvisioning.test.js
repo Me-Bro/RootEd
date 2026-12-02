@@ -171,7 +171,7 @@ describe('study-center provisioning', () => {
     expect(years[0]).toMatchObject({ name: 'Ongoing', isActive: true });
   });
 
-  test.each(['school', 'college', 'tuition_center', 'coaching_center'])(
+  test.each(['school', 'college', 'coaching_tuition_center'])(
     'a %s gets neither the front_desk role nor an academic year',
     async (orgType) => {
       const tenant = await provision(orgType, `prov-${orgType.replace('_', '-')}`);

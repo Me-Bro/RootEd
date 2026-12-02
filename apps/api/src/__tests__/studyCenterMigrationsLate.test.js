@@ -91,7 +91,7 @@ describe('0008 one-tier batches', () => {
 
   test('never touches another org type, even with a class holding several sections', async () => {
     const school = await tenantOf('school', 'mig-school');
-    const tuition = await tenantOf('tuition_center', 'mig-tuition');
+    const tuition = await tenantOf('coaching_tuition_center', 'mig-tuition');
     await classWithSections(school, 'Grade 1', [{ name: 'A' }, { name: 'B' }, { name: 'C' }]);
     await classWithSections(tuition, 'Batch 1', [{ name: 'Group 1' }, { name: 'Group 2' }]);
     const before = [await shape(school), await shape(tuition)];

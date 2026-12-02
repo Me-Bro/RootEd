@@ -337,7 +337,7 @@ async function run() {
       subdomain: 'tuitioncenter',
       orgCode: 'TUITION2',
       plan: 'starter',
-      orgType: 'tuition_center',
+      orgType: 'coaching_tuition_center',
       status: 'active',
       locale: 'en',
       timezone: 'Asia/Kolkata',
@@ -2668,7 +2668,7 @@ async function run() {
     tuitionTenant: {
       _id: tuitionTenantId.toString(),
       subdomain: 'tuitioncenter',
-      orgType: 'tuition_center',
+      orgType: 'coaching_tuition_center',
     },
     studyTenant: {
       _id: studyTenantId.toString(),

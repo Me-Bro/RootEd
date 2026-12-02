@@ -34,7 +34,7 @@ describe('0005 front_desk role', () => {
   test('adds the template to a study center that lacks it, and only to study centers', async () => {
     const study = await tenantOf('study_center', 'sc-a');
     const school = await tenantOf('school', 'sch-a');
-    const tuition = await tenantOf('tuition_center', 'tui-a');
+    const tuition = await tenantOf('coaching_tuition_center', 'tui-a');
 
     await addFrontDesk();
 

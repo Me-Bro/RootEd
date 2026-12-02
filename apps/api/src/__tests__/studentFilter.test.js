@@ -51,7 +51,7 @@ test('sectionId resolves to an _id $in filter for a batch orgType with enrolledS
   const filter = buildStudentFilter(
     tenantId,
     { sectionId: 'sec-1' },
-    { orgType: 'tuition_center', enrolledStudentIds: ['stu-1', 'stu-2'] }
+    { orgType: 'coaching_tuition_center', enrolledStudentIds: ['stu-1', 'stu-2'] }
   );
   expect(filter).toEqual({ tenantId, _id: { $in: ['stu-1', 'stu-2'] } });
 });
@@ -60,7 +60,7 @@ test('sectionId stays exact-match for a batch orgType when enrolledStudentIds is
   const filter = buildStudentFilter(
     tenantId,
     { sectionId: 'sec-1' },
-    { orgType: 'tuition_center' }
+    { orgType: 'coaching_tuition_center' }
   );
   expect(filter).toEqual({ tenantId, sectionId: 'sec-1' });
 });
@@ -81,7 +81,7 @@ describe('study-center walk-in filter', () => {
   });
 
   test('other org types ignore kind entirely', () => {
-    for (const orgType of ['school', 'college', 'tuition_center', undefined]) {
+    for (const orgType of ['school', 'college', 'coaching_tuition_center', undefined]) {
       expect(buildStudentFilter(tenantId, { kind: 'walk_in' }, { orgType })).toEqual({ tenantId });
     }
   });

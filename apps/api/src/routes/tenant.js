@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { ORG_TYPES } from '@rooted/shared/constants';
 import { AuditLog } from '../models/AuditLog.js';
 import { User } from '../models/User.js';
 import { StaffMember } from '../models/StaffMember.js';
@@ -17,6 +16,7 @@ import {
   centreSettingsSchema,
   reportCardSettingsSchema,
   tenantProfileSchema,
+  orgTypeInputSchema,
 } from '@rooted/shared/schemas';
 import { randomBytes } from 'node:crypto';
 import { hasSeats } from '@rooted/shared/utils';
@@ -182,7 +182,7 @@ const settingsUpdateSchema = z.object({
   timezone: z.string().optional(),
   locale: z.string().optional(),
   currency: z.string().optional(),
-  orgType: z.enum(ORG_TYPES).optional(),
+  orgType: orgTypeInputSchema.optional(),
   // Opening hours and who may discount, for study centers only.
   centre: centreSettingsSchema.optional(),
   // Report card preset, branding text and signatories. The logo has its own route.

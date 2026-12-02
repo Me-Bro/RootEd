@@ -230,7 +230,7 @@ describe('org-type field groups', () => {
   });
 
   test('coaching, tuition and study centers accept batch fields only', () => {
-    for (const orgType of ['coaching_center', 'tuition_center', 'study_center']) {
+    for (const orgType of ['coaching_tuition_center', 'study_center']) {
       expect(create(orgType).safeParse({ ...base, ...batch }).success).toBe(true);
       expect(create(orgType).safeParse({ ...base, ...school }).success).toBe(false);
     }
@@ -268,7 +268,7 @@ describe('org-type field groups', () => {
   test('studentGroupFor and studentFieldsFor name the group and its fields', () => {
     expect(studentGroupFor('school')).toBe('school');
     expect(studentGroupFor('college')).toBe('college');
-    for (const orgType of ['coaching_center', 'tuition_center', 'study_center']) {
+    for (const orgType of ['coaching_tuition_center', 'study_center']) {
       expect(studentGroupFor(orgType)).toBe('batch');
     }
     expect(studentFieldsFor('school')).toEqual(expect.arrayContaining(['category', 'tcNumber']));

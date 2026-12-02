@@ -13,7 +13,7 @@ describe('resolveCentreSettings', () => {
   });
 
   test('every other org type keeps the staff discount rule', () => {
-    for (const orgType of ['school', 'college', 'tuition_center', 'coaching_center', undefined]) {
+    for (const orgType of ['school', 'college', 'coaching_tuition_center', undefined]) {
       expect(resolveCentreSettings({ orgType }).discountPolicy).toBe('staff');
     }
   });
