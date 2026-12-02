@@ -166,7 +166,7 @@ beforeAll(async () => {
 
   const study = await makeTenant('report-study', 'study_center');
   const study2 = await makeTenant('report-study2', 'study_center');
-  const tuition = await makeTenant('report-tuition', 'tuition_center');
+  const tuition = await makeTenant('report-tuition', 'coaching_tuition_center');
   tenants.study = study.tenant;
   tenants.study2 = study2.tenant;
   tenants.tuition = tuition.tenant;

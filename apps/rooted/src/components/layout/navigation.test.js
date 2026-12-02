@@ -8,7 +8,7 @@ import { getNavGroups, visibleNavGroups, STUDY_CENTER_HIDDEN } from './navigatio
 // shortcuts both call it).
 
 const t = (key) => key;
-const NON_CENTRE = ['school', 'college', 'tuition_center', 'coaching_center'];
+const NON_CENTRE = ['school', 'college', 'coaching_tuition_center'];
 
 const everyPermission = (orgType) => [
   ...new Set(
@@ -140,9 +140,8 @@ test('a college has the same sidebar as a school', () => {
   assert.deepEqual(hrefs(admin('college')), SCHOOL);
 });
 
-test('tuition and coaching centres share one sidebar: the school one without expense or inventory', () => {
-  assert.deepEqual(hrefs(admin('tuition_center')), TUITION);
-  assert.deepEqual(hrefs(admin('coaching_center')), TUITION);
+test('a coaching / tuition centre gets the school sidebar without expense or inventory', () => {
+  assert.deepEqual(hrefs(admin('coaching_tuition_center')), TUITION);
 });
 
 test('a study center owner sees exactly the study-center sidebar', () => {

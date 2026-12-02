@@ -2414,8 +2414,7 @@
     "orgType": {
       "school": "School",
       "college": "College",
-      "tuition_center": "Tuition centre",
-      "coaching_center": "Coaching centre",
+      "coaching_tuition_center": "Coaching / Tuition centre",
       "study_center": "Study centre / Library"
     }
   },

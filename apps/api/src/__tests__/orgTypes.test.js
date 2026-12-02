@@ -3,12 +3,12 @@ import { isModuleEnabled, resolveOrgTerm, isBatchOrgType, hasSeats } from '@root
 test.each([
   ['school', 'inventory', true],
   ['school', 'academic', true],
-  ['tuition_center', 'inventory', false],
-  ['tuition_center', 'fee', true],
+  ['coaching_tuition_center', 'inventory', false],
+  ['coaching_tuition_center', 'fee', true],
   ['college', 'inventory', true],
   ['college', 'training', true],
   ['school', 'training', false],
-  ['tuition_center', 'training', false],
+  ['coaching_tuition_center', 'training', false],
 ])('isModuleEnabled(%s, %s) -> %s', (orgType, moduleName, expected) => {
   expect(isModuleEnabled(orgType, moduleName)).toBe(expected);
 });
@@ -19,7 +19,7 @@ test('isModuleEnabled falls back to school for an unknown orgType', () => {
 });
 
 test('isModuleEnabled falls back to the orgType default when a tenant-like object has no enabledModules override', () => {
-  expect(isModuleEnabled({ orgType: 'tuition_center' }, 'inventory')).toBe(false);
+  expect(isModuleEnabled({ orgType: 'coaching_tuition_center' }, 'inventory')).toBe(false);
   expect(isModuleEnabled({ orgType: 'school' }, 'inventory')).toBe(true);
 });
 
@@ -32,8 +32,8 @@ test('isModuleEnabled uses enabledModules as a full override when set, ignoring 
 test.each([
   ['school', 'classLevel', 'Grade'],
   ['college', 'classLevel', 'Semester'],
-  ['tuition_center', 'classLevel', 'Batch'],
-  ['tuition_center', 'student', 'Learner'],
+  ['coaching_tuition_center', 'classLevel', 'Batch'],
+  ['coaching_tuition_center', 'student', 'Learner'],
 ])('resolveOrgTerm(%s, %s) -> %s', (orgType, key, expected) => {
   expect(resolveOrgTerm(orgType, key)).toBe(expected);
 });
@@ -49,8 +49,7 @@ test('resolveOrgTerm returns undefined for an unknown term key', () => {
 test.each([
   ['school', false],
   ['college', false],
-  ['tuition_center', true],
-  ['coaching_center', true],
+  ['coaching_tuition_center', true],
   ['study_center', true],
   ['nonexistent_type', false],
 ])('isBatchOrgType(%s) -> %s', (orgType, expected) => {
@@ -61,8 +60,7 @@ test.each([
   ['study_center', true],
   ['school', false],
   ['college', false],
-  ['tuition_center', false],
-  ['coaching_center', false],
+  ['coaching_tuition_center', false],
   ['nonexistent_type', false],
   [undefined, false],
 ])('hasSeats(%s) -> %s', (orgType, expected) => {

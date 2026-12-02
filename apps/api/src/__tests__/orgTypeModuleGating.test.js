@@ -29,7 +29,7 @@ beforeAll(async () => {
   await Tenant.create({
     name: 'Gating Tuition',
     subdomain: 'gatingtuition',
-    orgType: 'tuition_center',
+    orgType: 'coaching_tuition_center',
     status: 'active',
   });
   await Tenant.create({

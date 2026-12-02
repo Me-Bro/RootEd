@@ -43,11 +43,7 @@ export const ORG_TYPE_CONFIG = {
     enabledModules: ['academic', 'staff', 'expense', 'fee', 'inventory', 'billing', 'training'],
     terms: { classLevel: 'Semester', section: 'Section', student: 'Student' },
   },
-  tuition_center: {
-    enabledModules: ['academic', 'staff', 'fee', 'billing'],
-    terms: { classLevel: 'Batch', section: 'Group', student: 'Learner' },
-  },
-  coaching_center: {
+  coaching_tuition_center: {
     enabledModules: ['academic', 'staff', 'fee', 'billing'],
     terms: { classLevel: 'Batch', section: 'Group', student: 'Learner' },
   },
@@ -60,6 +56,15 @@ export const ORG_TYPE_CONFIG = {
 };
 
 export const ORG_TYPES = Object.keys(ORG_TYPE_CONFIG);
+
+// Tuition and coaching centers were one product under two names, so they were
+// merged into `coaching_tuition_center` (migration 0012). Input schemas still
+// accept the old keys for one release so an older client or script keeps working;
+// nothing stores them any more.
+export const LEGACY_ORG_TYPE_ALIASES = {
+  tuition_center: 'coaching_tuition_center',
+  coaching_center: 'coaching_tuition_center',
+};
 
 // A study center records what it spends against a fixed list, so "electricity" is
 // one line in the monthly totals however it was typed. Schools keep free text.

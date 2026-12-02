@@ -2414,8 +2414,7 @@
     "orgType": {
       "school": "विद्यालय",
       "college": "महाविद्यालय",
-      "tuition_center": "ट्यूशन सेंटर",
-      "coaching_center": "कोचिंग सेंटर",
+      "coaching_tuition_center": "कोचिंग / ट्यूशन सेंटर",
       "study_center": "स्टडी सेंटर / लाइब्रेरी"
     }
   },

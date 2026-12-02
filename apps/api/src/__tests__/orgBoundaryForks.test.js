@@ -46,7 +46,7 @@ const { signAccessToken, hashPassword } = await import('../services/auth.service
 const { errorHandler } = await import('../middleware/errorHandler.js');
 const { studentCreateSchemaFor, studentUpdateSchemaFor } = await import('@rooted/shared/schemas');
 
-const OTHER_ORGS = ['school', 'college', 'tuition_center', 'coaching_center'];
+const OTHER_ORGS = ['school', 'college', 'coaching_tuition_center'];
 const ORGS = [...OTHER_ORGS, 'study_center'];
 
 const tenants = {};
