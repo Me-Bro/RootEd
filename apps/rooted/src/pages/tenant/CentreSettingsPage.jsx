@@ -11,6 +11,7 @@ import { apiError, numberOrUndefined, roundCoord } from '../../utils/studyCenter
 import { hasCoachingOrg } from '@rooted/shared/utils';
 import { useAuth } from '../../contexts/useAuth.js';
 import CentreProfileChoice from '../../components/tenant/CentreProfileChoice.jsx';
+import { alertOn, alertSwitchesFor, alertsPayload } from '../../utils/alertSettings.js';
 
 const POLICIES = ['owner', 'desk', 'staff'];
 
@@ -38,7 +39,7 @@ function CoachingCentreSettings() {
         centre: {
           profile: current.profile,
           registrationNo: current.registrationNo ?? '',
-          alerts: { fee: current.alerts?.fee !== false },
+          alerts: alertsPayload(current.alerts, current.profile),
         },
       }),
     onSuccess: () => {
@@ -84,20 +85,27 @@ function CoachingCentreSettings() {
             />
             <p className="mt-1 text-xs text-muted-foreground">{t('centre.registrationNoHint')}</p>
           </div>
-          <div className="flex flex-col gap-1">
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                data-testid="centre-fee-reminders"
-                checked={current.alerts?.fee !== false}
-                onChange={(e) =>
-                  change({ alerts: { ...(current.alerts ?? {}), fee: e.target.checked } })
-                }
-              />
-              {t('centre.feeReminders')}
-            </label>
-            <p className="text-xs text-muted-foreground">{t('centre.feeRemindersHint')}</p>
-          </div>
+          <fieldset className="flex flex-col gap-3" data-testid="centre-alerts">
+            <legend className="text-sm font-medium">{t('centre.alertsTitle')}</legend>
+            <p className="text-xs text-muted-foreground">{t('centre.alertsHint')}</p>
+            {alertSwitchesFor(current.profile).map(({ key }) => (
+              <div key={key} className="flex flex-col gap-1">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    data-testid={`centre-alert-${key}`}
+                    checked={alertOn(current.alerts, key)}
+                    onChange={(e) =>
+                      change({ alerts: { ...(current.alerts ?? {}), [key]: e.target.checked } })
+                    }
+                  />
+                  {t(`centre.alert_${key}`)}
+                </label>
+                <p className="text-xs text-muted-foreground">{t(`centre.alertHint_${key}`)}</p>
+              </div>
+            ))}
+            <p className="text-xs text-muted-foreground">{t('centre.alertsProviderNote')}</p>
+          </fieldset>
           <div>
             <Button disabled={save.isPending || settings.isLoading} onClick={() => save.mutate()}>
               {save.isPending ? t('auth.saving') : t('common.save')}

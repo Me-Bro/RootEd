@@ -1,6 +1,7 @@
 import { Worker } from 'bullmq';
 import { redis } from '../config/redis.js';
 import * as emailService from '../services/email.service.js';
+import { sendAlert } from '../services/alerts/index.js';
 import { logger } from '../utils/logger.js';
 
 export const BULK_EMAIL_QUEUE = 'bulk-email';
@@ -10,6 +11,10 @@ export const BULK_EMAIL_QUEUE = 'bulk-email';
 // somebody's inbox.
 const SENDERS = {
   accountClaim: (args) => emailService.sendAccountClaim(...args),
+  // A parent alert (services/alerts): ids and the learner's own payload; the message is built
+  // from a template here. The enqueue already claimed the dedupe key. sendAlert never throws,
+  // so a provider outage is logged (EmailLog) and not retried into a loop.
+  parentAlert: ([job]) => sendAlert({ ...job, claim: false }),
 };
 
 export function startBulkEmailWorker() {

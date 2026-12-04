@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { indianMobileSchema } from './studyCenter.schema.js';
 import { dayStringSchema } from './fee.schema.js';
-import { hasSeats, hasAutoNumbers } from '../utils/orgTypes.js';
+import { hasSeats, hasAutoNumbers, hasCoachingOrg } from '../utils/orgTypes.js';
 import { isValidAadhaar, normalizeAadhaar, studentGroupFor } from '../utils/student.js';
 
 export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
@@ -160,6 +160,8 @@ function build(mode, orgType) {
     allergies: f(text(500)),
     medicalNotes: f(text(1000)),
     ...GROUP_SHAPES[studentGroupFor(orgType)](f),
+    // Coaching and tuition centers: true stops every automatic parent alert for this learner.
+    ...(hasCoachingOrg(orgType) && { alertsOptOut: z.boolean().optional() }),
   };
 
   if (create) {

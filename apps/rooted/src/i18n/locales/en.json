@@ -936,6 +936,12 @@
       "totalPaid": "Total paid: {{amount}}",
       "balance": "Balance: {{amount}}",
       "loadingStudent": "Loading student…",
+      "parentAlerts": {
+        "heading": "Parent alerts",
+        "label": "Send parent alerts for this learner",
+        "hint": "Absence, results, fee reminders and the monthly note go to the parents saved on this profile. Turn off to stop all of them for this learner.",
+        "saveFailed": "Could not save this change."
+      },
       "loadFailed": "Failed to load student",
       "backToList": "Back to list",
       "sectionLabel": "Section: {{section}}",
@@ -3320,8 +3326,17 @@
     "promptBody": "Pick the profile that fits best. You can change it any time in Centre settings.",
     "promptContinue": "Continue",
     "registrationNoLabel": "Registration no. {{no}}",
-    "feeReminders": "Send fee reminders",
-    "feeRemindersHint": "Emails the learner and parents 3 days before a fee is due, on the day, and every week while it is overdue."
+    "alertsTitle": "Parent alerts",
+    "alertsHint": "Automatic messages to the parents or guardians saved on each learner. A learner can be left out from their own profile.",
+    "alert_absence": "Tell parents when a learner is absent",
+    "alertHint_absence": "One message per learner after you save a lecture's attendance, never twice for the same lecture.",
+    "alert_result": "Tell parents when a test result is published",
+    "alertHint_result": "One message per learner who sat the test, with their own marks (and rank under the Coaching profile).",
+    "alert_fee": "Send fee reminders",
+    "alertHint_fee": "Emails the learner and parents 3 days before a fee is due, on the day, and every week while it is overdue.",
+    "alert_progress": "Send a monthly progress note",
+    "alertHint_progress": "On the 1st of each month: last month's attendance, the latest test marks and the teacher's remark. Off until you turn it on.",
+    "alertsProviderNote": "Messages reach parents only when a mail provider is configured for your RootEd account. Until then they are only logged, not delivered."
   },
   "scan": {
     "title": "Scan to check in",

@@ -20,6 +20,7 @@ const emailLogSchema = new mongoose.Schema(
         'recipient_rejected',
         'not_configured',
         'console_provider',
+        'daily_limit',
         'other',
       ],
     },

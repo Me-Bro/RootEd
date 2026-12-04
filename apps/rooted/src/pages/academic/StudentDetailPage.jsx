@@ -7,6 +7,7 @@ import StudentSeatsPanel from '../../components/study/StudentSeatsPanel.jsx';
 import StudentFeeStructurePanel from '../../components/students/StudentFeeStructurePanel.jsx';
 import ExitRefundDialog from '../../components/fee/ExitRefundDialog.jsx';
 import MissedLecturesCard from '../../components/sessions/MissedLecturesCard.jsx';
+import ParentAlertsToggle from '../../components/alerts/ParentAlertsToggle.jsx';
 import { hasCoachingOrg } from '@rooted/shared/utils';
 import { useCentreProfile } from '../../hooks/useCentreProfile.js';
 import { useTranslation } from 'react-i18next';
@@ -675,6 +676,14 @@ export default function StudentDetailPage() {
           <div className="rounded-lg border border-border p-4">
             <h2 className="mb-3 text-sm font-semibold">{t('academic.sessions.missed.heading')}</h2>
             <MissedLecturesCard studentId={id} />
+          </div>
+        )}
+        {hasCoachingOrg(user?.orgType) && (
+          <div className="rounded-lg border border-border p-4">
+            <h2 className="mb-3 text-sm font-semibold">
+              {t('academic.studentDetail.parentAlerts.heading')}
+            </h2>
+            <ParentAlertsToggle student={student} canWrite={canWrite} />
           </div>
         )}
         {!seats && permissions.includes('grades:read') && (

@@ -167,3 +167,30 @@ test('a study center still saves its own centre settings and cannot set a profil
   const got = await call('get', 'studyOwner', undefined, 'study');
   expect(got.body.centre.profile).toBeUndefined();
 });
+
+test('alert switches (absence, result, fee, progress) save one by one and GET returns them', async () => {
+  const first = await call('patch', 'owner', { centre: { alerts: { absence: false } } });
+  expect(first.status).toBe(200);
+  await call('patch', 'owner', { centre: { alerts: { result: false, progress: true } } });
+  await call('patch', 'owner', { centre: { alerts: { fee: false } } });
+  const got = await call('get', 'owner');
+  // saving one switch keeps the others
+  expect(got.body.centre.alerts).toEqual({
+    absence: false,
+    result: false,
+    progress: true,
+    fee: false,
+  });
+  // and the profile is untouched by them
+  expect(got.body.centre.profile).toBe('coaching');
+});
+
+test('an unknown alert switch or a non-boolean is a 400, and other roles cannot save', async () => {
+  expect((await call('patch', 'owner', { centre: { alerts: { sms: true } } })).status).toBe(400);
+  expect((await call('patch', 'owner', { centre: { alerts: { absence: 'no' } } })).status).toBe(
+    400
+  );
+  expect((await call('patch', 'teacher', { centre: { alerts: { absence: true } } })).status).toBe(
+    403
+  );
+});

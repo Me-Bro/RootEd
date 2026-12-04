@@ -8,9 +8,17 @@ export const coachingCentreSettingsSchema = z
   .object({
     profile: z.enum(CENTRE_PROFILES).optional(),
     registrationNo: z.string().trim().max(60).optional(),
-    // Per-tenant switches for automatic alerts; on unless set false. Only `fee` is read so far
-    // (the fee reminder worker); later phases add the others.
-    alerts: z.object({ fee: z.boolean().optional() }).strict().optional(),
+    // Per-tenant switches for the automatic parent alerts. absence, result and fee are on unless
+    // set false; progress (the monthly note, tuition profile only) is off unless set true.
+    alerts: z
+      .object({
+        absence: z.boolean().optional(),
+        result: z.boolean().optional(),
+        fee: z.boolean().optional(),
+        progress: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

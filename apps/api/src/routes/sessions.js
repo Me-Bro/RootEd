@@ -13,6 +13,7 @@ import { requirePermission, userHasPermission } from '../middleware/requirePermi
 import { requireCoachingOrg } from '../middleware/requireCoachingOrg.js';
 import { validate } from '../middleware/validate.js';
 import { auditLog } from '../services/audit.service.js';
+import { alertAbsentees } from '../services/alerts/triggers.js';
 import {
   generateSessions,
   createSession,
@@ -193,8 +194,8 @@ router.post(
         { saved, counts }
       );
       res.json({ saved, counts, session });
-      // `absentees` stays on the service result: phase 5 hooks absence alerts here.
-      void absentees;
+      // After the response, in the background: an alert can never fail the save (EH6).
+      alertAbsentees({ tenant: req.tenant, session, absentees });
     } catch (err) {
       next(err);
     }

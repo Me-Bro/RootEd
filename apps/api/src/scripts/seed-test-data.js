@@ -3177,6 +3177,7 @@ async function run() {
     // learners, one absent; learner 1 holds a login. Tuition: one simple published test for two
     // learners added to Class 9 Maths. Direct upserts, no service side effects.
     let centreTests;
+    let centreAlerts;
     const seedTest = async (batchSectionId, def) => {
       const test = await Test.findOneAndUpdate(
         { tenantId: centreId, sectionId: batchSectionId, title: def.title },
@@ -3260,6 +3261,29 @@ async function run() {
         ],
       });
       centreTests = { draft, negative, older, learnerEmail: users.coachingLearner.email };
+
+      // Parent alerts (TICKET-012 phase 5): the JEE learners get a guardian email so absence
+      // and result alerts have someone to tell; Learner5 has opted out. Fields only, written
+      // every run, no ids or counts change.
+      for (const [i, id] of jee.learnerIds.entries()) {
+        await Student.updateOne(
+          { tenantId: centreId, _id: id },
+          {
+            $set: {
+              parentContacts: [
+                {
+                  name: `Parent of Learner${i + 1}`,
+                  relation: 'mother',
+                  email: `parent.learner${i + 1}@coaching.local`,
+                  isPrimary: true,
+                },
+              ],
+              ...(i === 4 && { alertsOptOut: true }),
+            },
+          }
+        );
+      }
+      centreAlerts = { optedOutLearnerId: l5, withParentLearnerIds: [l1, l2, l3, l4] };
     }
     if (spec.key === 'tuition') {
       const batch = batches['Class 9 Maths'];
@@ -3321,6 +3345,7 @@ async function run() {
       ...(centreFees && { fees: centreFees }),
       ...(centreSessions && { sessions: centreSessions }),
       ...(centreTests && { tests: centreTests }),
+      ...(centreAlerts && { alerts: centreAlerts }),
     };
   }
 

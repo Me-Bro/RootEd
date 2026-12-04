@@ -10,6 +10,7 @@ import { requirePermission } from '../middleware/requirePermission.js';
 import { requireCoachingOrg, requireFeature } from '../middleware/requireCoachingOrg.js';
 import { validate } from '../middleware/validate.js';
 import { auditLog } from '../services/audit.service.js';
+import { alertTestPublished } from '../services/alerts/triggers.js';
 import { saveResults } from '../services/testResult.service.js';
 import {
   RANKING_DENIED,
@@ -189,7 +190,8 @@ router.post(
       });
       await audit(req, 'test.publish', published._id, { publishedAt: published.publishedAt });
       res.json(published);
-      // Phase 5 hooks the result alerts here, once the response is sent.
+      // After the response, in the background: an alert can never fail the publish (EH6).
+      alertTestPublished({ tenant: req.tenant, test: published });
     } catch (err) {
       next(err);
     }

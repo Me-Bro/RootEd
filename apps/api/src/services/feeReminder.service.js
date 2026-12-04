@@ -1,13 +1,10 @@
 import { redis } from '../config/redis.js';
 import { Tenant } from '../models/Tenant.js';
 import { Student } from '../models/Student.js';
-import { User } from '../models/User.js';
 import { FeeAssignment } from '../models/FeeAssignment.js';
-import { createNotification } from './notification.service.js';
-import { sendEmail, escapeHtml } from './email.service.js';
+import { sendAlert } from './alerts/index.js';
 import { withBalances } from './fee.service.js';
 import { dayStringInTz } from '../utils/dayKey.js';
-import { formatInr } from '../utils/receiptLines.js';
 import { logger } from '../utils/logger.js';
 import {
   MAX_REMINDERS_PER_RUN,
@@ -25,41 +22,13 @@ export async function claimReminder(key) {
   return (await redis.set(key, '1', 'EX', KEY_TTL_SECONDS, 'NX')) === 'OK';
 }
 
-const WORDING = {
-  due_soon: (amount, due) => `${amount} fee is due on ${due}`,
-  due_today: (amount) => `${amount} fee is due today`,
-  overdue: (amount, due) => `${amount} fee was due on ${due} and is still unpaid`,
-};
-
-function buildMessage({ kind, amount, dueDay, centreName, studentName }) {
-  const what = WORDING[kind](formatInr(amount), dueDay);
-  const title = kind === 'overdue' ? 'Fee overdue' : 'Fee reminder';
-  const body = `${studentName}: ${what}.`;
-  const html =
-    `<p>${escapeHtml(centreName)}</p>` +
-    `<p>${escapeHtml(body)}</p>` +
-    '<p>Please ignore this message if you have already paid.</p>';
-  return { title, body, html, subject: `${title} - ${centreName}` };
-}
-
-// Parent/guardian emails plus the learner's own login email, once each.
-async function recipientsFor(tenantId, student) {
-  const emails = new Set();
-  for (const contact of student.parentContacts ?? []) {
-    if (contact.email) emails.add(contact.email.trim().toLowerCase());
-  }
-  if (student.userId) {
-    const user = await User.findById(student.userId, 'email').lean();
-    if (user?.email) emails.add(user.email.trim().toLowerCase());
-  }
-  return [...emails];
-}
-
 /**
  * One tenant's reminders for its own calendar day: select what is due, and for each one
  * recorded for the first time send an email to every recipient and an in-app notice to
- * the learner's login. Nothing here throws: a failed send is logged (and lands in EmailLog)
- * and never retried the same day. Returns counts.
+ * the learner's login, through the shared alert seam (services/alerts: recipients, opt-out,
+ * bounce, daily limit, message). The dedupe stays the Redis day key above. Nothing here
+ * throws: a failed send is logged (and lands in EmailLog) and never retried the same day.
+ * Returns counts.
  */
 export async function remindTenant(
   tenant,
@@ -78,7 +47,7 @@ export async function remindTenant(
 
   const students = await Student.find(
     { tenantId, _id: { $in: open.map((a) => a.studentId) } },
-    'firstName lastName status userId parentContacts'
+    'firstName lastName status userId parentContacts alertsOptOut'
   ).lean();
   const byId = new Map(students.map((s) => [String(s._id), s]));
   const withStudent = (await withBalances(tenantId, open)).map((a) => ({
@@ -94,43 +63,18 @@ export async function remindTenant(
       counts.capped += 1;
       continue;
     }
-    const student = byId.get(String(reminder.studentId));
-    const emails = await recipientsFor(tenantId, student);
-    if (!emails.length && !student.userId) {
-      counts.noRecipient += 1;
-      continue;
-    }
-    if (!(await claimReminder(reminder.key))) {
-      counts.duplicate += 1;
-      continue;
-    }
-    counts.sent += 1;
-
-    const message = buildMessage({
-      kind: reminder.kind,
-      amount: reminder.amount,
-      dueDay: reminder.dueDay,
-      centreName: tenant.name,
-      studentName: `${student.firstName} ${student.lastName}`.trim(),
+    const { status } = await sendAlert({
+      tenant,
+      student: byId.get(String(reminder.studentId)),
+      kind: 'fee',
+      payload: { feeKind: reminder.kind, amount: reminder.amount, dueDay: reminder.dueDay },
+      dedupeKey: reminder.key,
+      claim: claimReminder,
     });
-    if (student.userId) {
-      await createNotification({
-        tenantId,
-        userId: student.userId,
-        title: message.title,
-        body: message.body,
-        type: reminder.kind === 'overdue' ? 'warning' : 'info',
-        link: '/me/fees',
-      }).catch((err) => logger.warn({ err, key: reminder.key }, 'Fee reminder notice failed'));
-    }
-    for (const to of emails) {
-      await sendEmail({
-        kind: 'fee-reminder',
-        to,
-        subject: message.subject,
-        html: message.html,
-      }).catch((err) => logger.warn({ err, key: reminder.key }, 'Fee reminder email failed'));
-    }
+    // Nobody to tell (or an opted-out learner) is counted, not claimed.
+    if (status === 'no_recipient' || status === 'opted_out') counts.noRecipient += 1;
+    else if (status === 'duplicate') counts.duplicate += 1;
+    else if (status === 'sent') counts.sent += 1;
   }
   if (counts.capped) logger.warn({ tenantId, ...counts }, 'Fee reminders capped for this run');
   return counts;

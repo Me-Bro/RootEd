@@ -64,6 +64,7 @@ export { Term } from './Term.js';
 export { Test } from './Test.js';
 export { TestResult } from './TestResult.js';
 export { ClassSession } from './ClassSession.js';
+export { AlertLog } from './AlertLog.js';
 export { Timetable } from './Timetable.js';
 export { TimetablePublish } from './TimetablePublish.js';
 export { User } from './User.js';

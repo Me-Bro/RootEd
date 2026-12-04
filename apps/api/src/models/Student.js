@@ -57,6 +57,9 @@ const studentSchema = new mongoose.Schema(
         isEmergency: { type: Boolean },
       },
     ],
+    // Coaching/tuition centers: true stops every automatic parent alert (absence, result, fee,
+    // monthly progress) for this learner. Absent = alerts on.
+    alertsOptOut: { type: Boolean },
     address: {
       line1: { type: String },
       line2: { type: String },

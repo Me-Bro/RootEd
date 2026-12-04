@@ -22,6 +22,7 @@ jest.unstable_mockModule('../config/redis.js', () => ({
 const sendEmail = jest.fn(async () => ({ messageId: 'm' }));
 jest.unstable_mockModule('../services/email.service.js', () => ({
   sendEmail,
+  queueEmail: jest.fn(), // imported by the alert seam the reminders now go through
   escapeHtml: (v) => String(v ?? ''),
 }));
 jest.unstable_mockModule('bullmq', () => ({
@@ -210,4 +211,14 @@ test('the hourly run sends only for centres whose own clock says 09:00', async (
   await runFeeReminders(new Date('2026-03-10T05:00:00Z')); // 10:30 Kolkata, 01:00 New York
   expect(sendEmail).not.toHaveBeenCalled();
   expect(recipients).toBeGreaterThanOrEqual(1);
+});
+
+test('a learner whose parents opted out of alerts is counted, not claimed or mailed', async () => {
+  const c = await centre();
+  const { student } = await learner(c, { dueInDays: 3 });
+  await Student.updateOne({ tenantId: c.tenant._id, _id: student._id }, { alertsOptOut: true });
+  const counts = await remindTenant(c.tenant, { now: NOW });
+  expect(counts).toMatchObject({ selected: 1, sent: 0, noRecipient: 1 });
+  expect(sendEmail).not.toHaveBeenCalled();
+  expect(keys.size).toBe(0);
 });
