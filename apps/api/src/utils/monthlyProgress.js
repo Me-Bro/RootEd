@@ -1,11 +1,10 @@
-import { addDaysToDayString } from './dayKey.js';
+import { addDaysToDayString, utcDayString as dayOf } from './dayKey.js';
 
 // The monthly progress note of a tuition learner (TICKET-012 R40, OQ5): attendance %, the
 // latest test of the month and that test's remark. Pure: the service loads one learner's own
 // rows and passes them in, so nothing here can reach another learner's data.
 
 const PRESENT = new Set(['present', 'late']);
-const dayOf = (date) => new Date(date).toISOString().slice(0, 10);
 
 /** 'YYYY-MM' of the month before the month a centre day falls in. */
 export function previousMonth(dayString) {

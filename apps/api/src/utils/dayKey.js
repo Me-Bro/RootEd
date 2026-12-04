@@ -12,6 +12,10 @@ export function dayStringInTz(instant, timezone = 'Asia/Kolkata') {
   }).format(instant);
 }
 
+// The calendar day (YYYY-MM-DD) of a stored UTC-midnight Date: batch dates, due dates, session
+// dates. Not for instants: use dayStringInTz with the tenant's timezone for those.
+export const utcDayString = (date) => new Date(date).toISOString().slice(0, 10);
+
 export function dayKeyInTz(instant, timezone = 'Asia/Kolkata') {
   return new Date(dayStringInTz(instant, timezone));
 }

@@ -37,7 +37,8 @@ async function noteTenant(tenant, now) {
   const recordsBy = new Map();
   for (const r of records) {
     const key = String(r.entityId);
-    recordsBy.set(key, [...(recordsBy.get(key) ?? []), r]);
+    if (!recordsBy.has(key)) recordsBy.set(key, []);
+    recordsBy.get(key).push(r);
   }
 
   // Only published tests: a draft's marks are not for parents yet.
@@ -50,15 +51,13 @@ async function noteTenant(tenant, now) {
   for (const result of results) {
     const test = testById.get(String(result.testId));
     const key = String(result.studentId);
-    testsBy.set(key, [
-      ...(testsBy.get(key) ?? []),
-      {
-        title: test.title,
-        date: test.date,
-        maxTotal: test.sections.reduce((sum, s) => sum + s.maxMarks, 0),
-        result: { absent: result.absent, total: result.total, remark: result.remark },
-      },
-    ]);
+    if (!testsBy.has(key)) testsBy.set(key, []);
+    testsBy.get(key).push({
+      title: test.title,
+      date: test.date,
+      maxTotal: test.sections.reduce((sum, s) => sum + s.maxMarks, 0),
+      result: { absent: result.absent, total: result.total, remark: result.remark },
+    });
   }
 
   let sent = 0;

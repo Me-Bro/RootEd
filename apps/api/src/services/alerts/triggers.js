@@ -6,6 +6,7 @@ import { alertKey } from '../../utils/alertRules.js';
 import { computeTestStats } from '../../utils/testRanking.js';
 import { logger } from '../../utils/logger.js';
 import { enqueueAlert } from './index.js';
+import { utcDayString as dayOf } from '../../utils/dayKey.js';
 
 // The hooks that raise parent alerts from the places where the events happen (TICKET-012
 // phase 5). Each is fire-and-forget: it returns at once, does its work in the background and
@@ -22,8 +23,6 @@ function background(work) {
 }
 
 export const alertsSettled = () => Promise.all([...inFlight]);
-
-const dayOf = (date) => new Date(date).toISOString().slice(0, 10);
 
 async function absenceAlerts({ tenant, session, absentees }) {
   if (!absentees?.length) return;

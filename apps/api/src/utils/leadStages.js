@@ -1,4 +1,5 @@
 import { LEAD_STAGES } from '@rooted/shared/schemas';
+import { utcDayString as dayOf } from './dayKey.js';
 
 // Stage rules of the enquiry funnel (TICKET-012 phase 6). Pure: the routes and the queue read
 // these, nothing here touches the database.
@@ -30,8 +31,6 @@ export function stageChangeError(from, to, { reason } = {}) {
   }
   return null;
 }
-
-const dayOf = (date) => new Date(date).toISOString().slice(0, 10);
 
 /**
  * Open leads due today or earlier (`today` is the centre's YYYY-MM-DD), oldest first. Follow-up

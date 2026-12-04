@@ -1,4 +1,5 @@
 import { hasCoachingOrg } from '@rooted/shared/utils';
+import { utcDayString as dayOf } from './dayKey.js';
 
 // Fee reminders for coaching and tuition centers (TICKET-012 R16). Selection is pure: it
 // says which reminders are due on a centre day; sending and the dedupe record live in
@@ -13,7 +14,6 @@ export const REMINDER_KINDS = ['due_soon', 'due_today', 'overdue'];
 
 const DAY_MS = 86_400_000;
 const dayNumber = (day) => Math.floor(Date.parse(`${day}T00:00:00Z`) / DAY_MS);
-const dayOf = (date) => new Date(date).toISOString().slice(0, 10);
 
 export const reminderKey = (assignmentId, kind, day) =>
   `fee-reminder:${assignmentId}:${kind}:${day}`;

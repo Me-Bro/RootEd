@@ -1,4 +1,4 @@
-import { addDaysToDayString } from './dayKey.js';
+import { addDaysToDayString, utcDayString } from './dayKey.js';
 
 /** Every YYYY-MM-DD from `from` to `to`, inclusive; empty when `to` is before `from`. */
 export function dayStringsBetween(from, to) {
@@ -7,7 +7,7 @@ export function dayStringsBetween(from, to) {
   return days;
 }
 
-const dayString = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
+const dayString = (d) => (d ? utcDayString(d) : null);
 
 /**
  * The dated sessions a range of the weekly timetable produces: one per slot per matching

@@ -5,7 +5,7 @@ import { Enrollment } from '../models/Enrollment.js';
 import { FeeAssignment } from '../models/FeeAssignment.js';
 import { FeePayment } from '../models/FeePayment.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { dayStringInTz } from '../utils/dayKey.js';
+import { dayStringInTz, utcDayString as dayOf } from '../utils/dayKey.js';
 import { calculateExitRefund, allocateRefund } from '../utils/refundCalc.js';
 import { applyAssignmentMutation, refundPayment } from './fee.service.js';
 import { getNextSequence } from './counter.service.js';
@@ -20,8 +20,6 @@ import { getNextSequence } from './counter.service.js';
  * installment as the payment it came from). The live payments then sum to exactly
  * paid - refund, with no change to any ledger, summary or report.
  */
-
-const dayOf = (date) => new Date(date).toISOString().slice(0, 10);
 
 // The batch (section) the learner is leaving: the one asked for, else their only active one.
 async function resolveEnrollment(tenantId, student, sectionId) {
