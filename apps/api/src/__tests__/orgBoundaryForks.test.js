@@ -206,14 +206,16 @@ describe('batches and sections (academic.js)', () => {
     expect(res.body.error).toMatch(/Edit the batch/);
   });
 
-  test('GET /students/next-admission-no exists only for a study center', async () => {
-    for (const orgType of OTHER_ORGS) {
+  test('GET /students/next-admission-no exists for study, coaching and tuition centers only', async () => {
+    for (const orgType of ['school', 'college']) {
       const res = await call('get', '/academic/students/next-admission-no', orgType);
       expect({ orgType, status: res.status }).toEqual({ orgType, status: 404 });
     }
-    const res = await call('get', '/academic/students/next-admission-no', 'study_center');
-    expect(res.status).toBe(200);
-    expect(res.body.admissionNo).toEqual(expect.any(String));
+    for (const orgType of ['coaching_tuition_center', 'study_center']) {
+      const res = await call('get', '/academic/students/next-admission-no', orgType);
+      expect({ orgType, status: res.status }).toEqual({ orgType, status: 200 });
+      expect(res.body.admissionNo).toEqual(expect.any(String));
+    }
   });
 });
 
@@ -395,13 +397,16 @@ describe('pure forks', () => {
     ).toBe('desk');
   });
 
-  test('an admission number is required to add a learner everywhere except a study center', () => {
+  test('an admission number is required to add a learner at a school or college only', () => {
     const person = { firstName: 'Asha', lastName: 'Rao' };
-    for (const orgType of OTHER_ORGS) {
+    for (const orgType of ['school', 'college']) {
       const res = studentCreateSchemaFor(orgType).safeParse(person);
       expect({ orgType, ok: res.success }).toEqual({ orgType, ok: false });
     }
-    expect(studentCreateSchemaFor('study_center').safeParse(person).success).toBe(true);
+    for (const orgType of ['coaching_tuition_center', 'study_center']) {
+      const res = studentCreateSchemaFor(orgType).safeParse(person);
+      expect({ orgType, ok: res.success }).toEqual({ orgType, ok: true });
+    }
   });
 
   test('graduated is a student status outside a study center only', () => {

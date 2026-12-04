@@ -66,6 +66,8 @@ import {
 } from '../services/salary.service.js';
 import { isValidSalarySlipStatusTransition } from '../services/salarySlipStatusTransitions.js';
 import { findMatchingSalaryJob } from '../utils/salarySlipJobs.js';
+import { hasAutoNumbers } from '@rooted/shared/utils';
+import { allocateEmployeeId, peekEmployeeId } from '../services/counter.service.js';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -156,6 +158,21 @@ async function assertMayAssignRoles(req, roleIds) {
   }
 }
 
+// Creates the staff member. When `autoNumber`, draws the next free employee ID.
+async function createStaffNumbered(tenantId, doc, autoNumber) {
+  for (let attempt = 0; ; attempt++) {
+    if (autoNumber) doc.employeeId = await allocateEmployeeId(tenantId);
+    try {
+      return await StaffMember.create({ tenantId, ...doc });
+    } catch (err) {
+      // Two people taking the same number at once: the unique index decides and
+      // the loser draws the next one. A typed ID is a real conflict.
+      const onEmployeeId = err.code === 11000 && err.keyPattern?.employeeId;
+      if (!(autoNumber && onEmployeeId && attempt < 5)) throw err;
+    }
+  }
+}
+
 router.post(
   '/members',
   requirePermission('staff:write'),
@@ -173,7 +190,8 @@ router.post(
       if (body.governmentId) body.governmentId = encryptField(body.governmentId, tenantId);
       if (body.bankAccount) body.bankAccount = encryptField(body.bankAccount, tenantId);
 
-      const staff = await StaffMember.create({ tenantId, userId, ...body });
+      const autoNumber = hasAutoNumbers(req.tenant.orgType) && !body.employeeId;
+      const staff = await createStaffNumbered(tenantId, { userId, ...body }, autoNumber);
       await seedLeaveBalancesForStaff(tenantId, staff._id, new Date().getFullYear());
       const result = staff.toObject();
       delete result.governmentId;
@@ -184,7 +202,7 @@ router.post(
         tenantId: tenantId.toString(),
         action: 'staff.created',
         target: { model: 'StaffMember', id: staff._id.toString() },
-        after: { ...body, email },
+        after: { ...body, employeeId: staff.employeeId, email },
         ip: req.ip,
       });
 
@@ -233,6 +251,23 @@ router.get('/members', requirePermission('staff:read'), async (req, res, next) =
 
 // No staff:read requirement — any tenant member may look up their own linked
 // staff record (needed to self-file leave without staff-directory access).
+// What the next auto-assigned employee ID will be (study, coaching and tuition
+// centers). Not reserved: the number is drawn again at save time.
+router.get(
+  '/members/next-employee-id',
+  requirePermission('staff:write'),
+  async (req, res, next) => {
+    try {
+      if (!hasAutoNumbers(req.tenant.orgType)) {
+        return res.status(404).json({ error: 'Employee IDs are typed for this organization' });
+      }
+      res.json({ employeeId: await peekEmployeeId(req.tenant._id) });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 router.get('/members/me', async (req, res, next) => {
   try {
     const tenantId = req.tenant._id;
@@ -451,17 +486,21 @@ router.post(
             continue;
           }
 
-          await StaffMember.create({
+          // A blank employeeId column is numbered by the server where that is on.
+          await createStaffNumbered(
             tenantId,
-            userId,
-            firstName,
-            lastName,
-            employeeId: employeeId || undefined,
-            designation: designation || undefined,
-            department: department || undefined,
-            joiningDate: joiningDate ? new Date(joiningDate) : undefined,
-            phone: phone || undefined,
-          });
+            {
+              userId,
+              firstName,
+              lastName,
+              employeeId: employeeId || undefined,
+              designation: designation || undefined,
+              department: department || undefined,
+              joiningDate: joiningDate ? new Date(joiningDate) : undefined,
+              phone: phone || undefined,
+            },
+            hasAutoNumbers(req.tenant.orgType) && !employeeId
+          );
           created++;
         } catch (rowErr) {
           errors.push({ row, reason: rowErr.message });

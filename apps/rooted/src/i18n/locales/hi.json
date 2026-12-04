@@ -1219,6 +1219,7 @@
       "firstName": "पहला नाम",
       "lastName": "अंतिम नाम",
       "employeeId": "कर्मचारी आईडी",
+      "employeeIdAutoHint": "अपने आप तय होता है। अपना आईडी डालने के लिए डबल-क्लिक करें।",
       "designation": "पदनाम",
       "department": "विभाग",
       "joiningDate": "जॉइनिंग तिथि",

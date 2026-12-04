@@ -34,7 +34,13 @@ import {
   studentUpdateSchemaFor,
   sectionTimesSchema,
 } from '@rooted/shared/schemas';
-import { scoreToLetter, isBatchOrgType, isModuleEnabled, hasSeats } from '@rooted/shared/utils';
+import {
+  scoreToLetter,
+  isBatchOrgType,
+  isModuleEnabled,
+  hasSeats,
+  hasAutoNumbers,
+} from '@rooted/shared/utils';
 import { REPORT_CARD_EXCLUDED_ASSESSMENT_TYPES } from '@rooted/shared/constants';
 import { authenticate } from '../middleware/authenticate.js';
 import {
@@ -612,6 +618,21 @@ async function syncBillingWithStatus({ tenant, studentId, to, actorId, ip }) {
   }
 }
 
+// Creates the student, drawing the next free admission number when `autoNumber`.
+async function createStudentNumbered(tenantId, fields, autoNumber) {
+  for (let attempt = 0; ; attempt++) {
+    if (autoNumber) fields.admissionNo = await allocateAdmissionNo(tenantId);
+    try {
+      return await Student.create({ tenantId, ...fields });
+    } catch (err) {
+      // Two desks taking the same number at once: the unique index decides and
+      // the loser draws the next one. A typed number is a real conflict.
+      const onAdmissionNo = err.code === 11000 && err.keyPattern?.admissionNo;
+      if (!(autoNumber && onAdmissionNo && attempt < 5)) throw err;
+    }
+  }
+}
+
 router.post('/students', requirePermission('students:write'), async (req, res, next) => {
   try {
     const body = parseStudentBody(studentCreateSchemaFor, req, res);
@@ -631,7 +652,8 @@ router.post('/students', requirePermission('students:write'), async (req, res, n
       }
     }
 
-    // Study centers may omit it; the server then assigns the next free number.
+    // Study, coaching and tuition centers may omit it (the schema refuses a blank
+    // elsewhere); the server then assigns the next free number.
     const autoNumber = !fields.admissionNo;
     if (!autoNumber) {
       const existing = await Student.findOne({ tenantId, admissionNo: fields.admissionNo });
@@ -647,19 +669,7 @@ router.post('/students', requirePermission('students:write'), async (req, res, n
       fields.aadhaarLast4 = aadhaar.slice(-4);
     }
 
-    let student;
-    for (let attempt = 0; ; attempt++) {
-      if (autoNumber) fields.admissionNo = await allocateAdmissionNo(tenantId);
-      try {
-        student = await Student.create({ tenantId, ...fields });
-        break;
-      } catch (err) {
-        // Two desks taking the same number at once: the unique index decides and
-        // the loser draws the next one. A typed number is a real conflict.
-        const onAdmissionNo = err.code === 11000 && err.keyPattern?.admissionNo;
-        if (!(autoNumber && onAdmissionNo && attempt < 5)) throw err;
-      }
-    }
+    const student = await createStudentNumbered(tenantId, fields, autoNumber);
     await ensureEnrollment(tenantId, student);
 
     await auditStudent(req, 'student.create', student._id, {
@@ -798,14 +808,14 @@ router.get('/students', requirePermission('students:read'), async (req, res, nex
   }
 });
 
-// What the next auto-assigned admission number will be (study centers). Not
-// reserved: the number is drawn again at save time.
+// What the next auto-assigned admission number will be (study, coaching and
+// tuition centers). Not reserved: the number is drawn again at save time.
 router.get(
   '/students/next-admission-no',
   requirePermission('students:write'),
   async (req, res, next) => {
     try {
-      if (!hasSeats(req.tenant.orgType)) {
+      if (!hasAutoNumbers(req.tenant.orgType)) {
         return res.status(404).json({ error: 'Admission numbers are typed for this organization' });
       }
       res.json({ admissionNo: await peekAdmissionNo(req.tenant._id) });
@@ -1240,10 +1250,15 @@ router.post(
           }
           const { fields, email, sectionName } = mapped;
 
-          const existing = await Student.findOne({ tenantId, admissionNo: fields.admissionNo });
-          if (existing) {
-            skipped++;
-            continue;
+          // A blank admissionNo only gets here on an auto-numbered org (the schema
+          // refuses it elsewhere); it is numbered below and cannot be a duplicate.
+          const autoNumber = !fields.admissionNo;
+          if (!autoNumber) {
+            const existing = await Student.findOne({ tenantId, admissionNo: fields.admissionNo });
+            if (existing) {
+              skipped++;
+              continue;
+            }
           }
 
           let resolvedSectionId = defaultSectionId;
@@ -1252,11 +1267,11 @@ router.post(
             if (section) resolvedSectionId = section._id;
           }
 
-          const student = await Student.create({
+          const student = await createStudentNumbered(
             tenantId,
-            ...fields,
-            sectionId: resolvedSectionId,
-          });
+            { ...fields, sectionId: resolvedSectionId },
+            autoNumber
+          );
           await ensureEnrollment(tenantId, student);
           created++;
 

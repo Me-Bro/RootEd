@@ -24,6 +24,20 @@ describe('mapImportRow', () => {
     expect(map({ rollNo: '12' }, 'college').ok).toBe(false);
   });
 
+  test('a blank admissionNo is allowed on study, coaching and tuition centers only', () => {
+    for (const orgType of ['coaching_tuition_center', 'study_center']) {
+      const out = map({ admissionNo: '' }, orgType);
+      expect(out.ok).toBe(true);
+      expect(out.fields).not.toHaveProperty('admissionNo');
+    }
+    for (const orgType of ['school', 'college']) {
+      expect(map({ admissionNo: '' }, orgType)).toEqual({
+        ok: false,
+        reason: 'Missing required fields',
+      });
+    }
+  });
+
   test('requires admissionNo, firstName and lastName', () => {
     for (const key of Object.keys(base)) {
       const out = mapImportRow({ ...base, [key]: '' }, 'school');
