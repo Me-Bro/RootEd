@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { COACHING_AUTH_STATES } from '../fixtures/auth.js';
+import { openStudentByName } from '../support/openStudent.js';
 
 // TICKET-012 phase 2 (AC5, AC6, EH4 in the UI): the exit-refund preview and confirm on a
 // learner's fee card, and the coaching price freeze with the owner override. The money
@@ -11,8 +12,7 @@ import { COACHING_AUTH_STATES } from '../fixtures/auth.js';
 test.use({ storageState: COACHING_AUTH_STATES.owner });
 
 async function openLearner(page, name) {
-  await page.goto('/academic/students');
-  await page.getByText(name, { exact: true }).first().click();
+  await openStudentByName(page, name);
   await expect(page.getByTestId('exit-refund-open')).toBeVisible({ timeout: 15_000 });
 }
 
@@ -53,7 +53,8 @@ test.describe('exit and refund', () => {
     await dialog.getByTestId('exit-refund-confirm').click();
     await expect(dialog.getByTestId('exit-refund-done')).toBeVisible({ timeout: 10_000 });
     // Nothing left to refund afterwards: the button is gone once the learner has left.
-    await dialog.getByRole('button', { name: 'Close' }).click();
+    // The footer button and the corner X are both named Close.
+    await dialog.getByRole('button', { name: 'Close' }).first().click();
   });
 });
 
@@ -62,12 +63,13 @@ test.describe('price freeze', () => {
     page,
   }) => {
     await page.goto('/fee/structures');
+    // The nearest ancestor of the title that also holds an Edit button is that structure's card.
     const card = page
-      .locator('div', { has: page.getByText('JEE Course Fee', { exact: true }) })
-      .last();
+      .getByText('JEE Course Fee', { exact: true })
+      .locator('xpath=ancestor::div[.//button[normalize-space()="Edit"]][1]');
     await card.getByRole('button', { name: 'Edit' }).click();
     const dialog = page.getByRole('dialog');
-    const amount = dialog.getByLabel('Amount').first();
+    const amount = dialog.getByRole('spinbutton').first();
     await amount.fill('31000');
     await dialog.getByRole('button', { name: 'Save changes' }).click();
     await expect(dialog.getByTestId('structure-error')).toContainText('already been assigned', {
@@ -82,5 +84,5 @@ test.describe('price freeze', () => {
 
 test('the centre page has a fee reminders switch, on by default', async ({ page }) => {
   await page.goto('/tenant/centre');
-  await expect(page.getByTestId('centre-fee-reminders')).toBeChecked({ timeout: 15_000 });
+  await expect(page.getByTestId('centre-alert-fee')).toBeChecked({ timeout: 15_000 });
 });

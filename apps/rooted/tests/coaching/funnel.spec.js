@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { COACHING_AUTH_STATES } from '../fixtures/auth.js';
+import { setTime } from '../support/timeInput.js';
 
 // TICKET-012 phase 6 (AC13 in the UI): the enquiry funnel. A lead is added, shows in the
 // follow-up queue, gets a demo class, is admitted into a batch (student + enrolment), and a
@@ -79,9 +80,9 @@ test.describe('owner', () => {
     await demo.getByLabel('Subject').click();
     await page.getByRole('option', { name: 'Physics' }).click();
     await demo.getByLabel('Teacher').click();
-    await page.getByRole('option').first().click();
-    await demo.getByLabel('Start time').fill('18:00');
-    await demo.getByLabel('End time').fill('19:00');
+    await page.getByRole('option', { name: 'Priya Verma' }).click();
+    await setTime(demo, 'Start Time', '18:00');
+    await setTime(demo, 'End Time', '19:00');
     await demo.getByRole('button', { name: 'Schedule Demo' }).click();
     await expect(detail).toContainText('Demo scheduled');
 
@@ -100,7 +101,7 @@ test.describe('owner', () => {
     await page
       .getByPlaceholder(/search/i)
       .first()
-      .fill('Funnel Learner');
+      .fill('Funnel');
     await expect(page.getByText(name)).toHaveCount(1);
   });
 

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { COACHING_AUTH_STATES } from '../fixtures/auth.js';
+import { setTime } from '../support/timeInput.js';
 
 // TICKET-012 phase 3 (AC8, AC9, AC10 in the UI): the weekly timetable without periods, dated
 // sessions generated from it (twice, no duplicates), a cancelled lecture that cannot be marked,
@@ -37,12 +38,14 @@ test.describe('the weekly timetable', () => {
     await dialog.getByLabel('Subject').click();
     await page.getByRole('option', { name: 'Physics' }).click();
     await dialog.getByLabel('Teacher').click();
-    await page.getByRole('option').first().click();
-    await dialog.getByLabel('Start time').fill('10:30');
-    await dialog.getByLabel('End time').fill('11:30');
+    await page.getByRole('option', { name: 'Priya Verma' }).click();
+    await setTime(dialog, 'Start Time', '10:30');
+    await setTime(dialog, 'End Time', '11:30');
     await dialog.getByRole('button', { name: 'Add', exact: true }).click();
-    // Only fails if the chosen teacher is the seeded Physics teacher; otherwise it saves.
-    await expect(dialog.getByRole('alert').or(page.getByTestId('day-monday'))).toBeVisible();
+    // The centre's only teacher already takes JEE 2027 Monday 10:00-11:00, so this overlaps.
+    await expect(dialog.getByRole('alert')).toContainText(
+      'Teacher already has a class that overlaps'
+    );
   });
 });
 
@@ -53,6 +56,8 @@ test.describe('sessions', () => {
     const generate = page.getByRole('button', { name: 'Generate sessions for this week' });
     await generate.click();
     await expect(page.getByTestId('session-notice')).toContainText('new sessions created');
+    // The list refetches after the notice appears: wait for rows before counting them.
+    await expect(page.getByTestId('session-row').first()).toBeVisible();
     const rows = await page.getByTestId('session-row').count();
     expect(rows).toBeGreaterThan(0);
     await generate.click();
@@ -63,6 +68,9 @@ test.describe('sessions', () => {
   test('a cancelled lecture shows its reason and has no mark button', async ({ page }) => {
     await page.goto('/academic/sessions');
     const row = page.getByTestId('session-row').filter({ hasText: 'Seed cancelled lecture' });
+    // Let the week load before deciding whether the lecture is in it (it is tomorrow, which on a
+    // Sunday falls in next week).
+    await expect(page.getByTestId('session-row').first()).toBeVisible({ timeout: 15_000 });
     if (!(await row.count())) await page.getByRole('button', { name: 'Next week' }).click();
     await expect(row).toBeVisible({ timeout: 15_000 });
     await expect(row).toContainText('Cancelled');
@@ -77,13 +85,16 @@ test.describe('sessions', () => {
     const row = page.getByTestId('session-row').filter({ hasText: 'Seed lecture to mark' });
     await row.getByRole('link', { name: 'Mark attendance' }).click();
     const rows = page.getByTestId('mark-row');
-    await expect(rows).toHaveCount(5, { timeout: 15_000 });
-    await expect(page.getByTestId('mark-counts')).toContainText('5 present');
+    // Five seeded learners, plus the one the funnel spec admits into this batch when it ran first.
+    await expect(rows.first()).toBeVisible({ timeout: 15_000 });
+    const roster = await rows.count();
+    expect(roster).toBeGreaterThanOrEqual(5);
+    await expect(page.getByTestId('mark-counts')).toContainText(`${roster} present`);
     for (let i = 0; i < 3; i += 1) {
       await rows.nth(i).getByRole('button', { name: 'Absent' }).click();
     }
     await expect(page.getByTestId('mark-counts')).toContainText('3 absent');
-    await expect(page.getByTestId('mark-counts')).toContainText('2 present');
+    await expect(page.getByTestId('mark-counts')).toContainText(`${roster - 3} present`);
     await page.getByRole('button', { name: 'Save attendance' }).click();
     await expect(page.getByTestId('mark-saved')).toBeVisible();
   });
