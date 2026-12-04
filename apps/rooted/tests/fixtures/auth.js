@@ -72,6 +72,21 @@ export const STUDY_USERS = {
   member2: { email: 'member2@studycenter.local', password: 'TestPass123!' },
 };
 
+// The coaching / tuition centres (orgType coaching_tuition_center, TICKET-012). Each is reached
+// through its own pinned Vite instance (playwright.config.js), so each has its own logins:
+// `coaching` (saved profile coaching), `tuition` (saved profile tuition) and `coachingnew`
+// (no saved profile: the first-run prompt).
+export const COACHING_USERS = {
+  owner: { email: 'owner@coaching.local', password: 'TestPass123!' },
+  teacher: { email: 'teacher@coaching.local', password: 'TestPass123!' },
+};
+export const TUITION_USERS = {
+  owner: { email: 'owner@tuition.local', password: 'TestPass123!' },
+};
+export const COACHING_NEW_USERS = {
+  owner: { email: 'owner@coachingnew.local', password: 'TestPass123!' },
+};
+
 export const AUTH_STATES = {
   super_admin: path.join(AUTH_DIR, 'super_admin.json'),
   tenant_admin: path.join(AUTH_DIR, 'tenant_admin.json'),
@@ -84,6 +99,14 @@ export const AUTH_STATES = {
 export const STUDY_AUTH_STATES = Object.fromEntries(
   Object.keys(STUDY_USERS).map((role) => [role, path.join(AUTH_DIR, `study_${role}.json`)])
 );
+
+const statesFor = (prefix, users) =>
+  Object.fromEntries(
+    Object.keys(users).map((role) => [role, path.join(AUTH_DIR, `${prefix}_${role}.json`)])
+  );
+export const COACHING_AUTH_STATES = statesFor('coaching', COACHING_USERS);
+export const TUITION_AUTH_STATES = statesFor('tuition', TUITION_USERS);
+export const COACHING_NEW_AUTH_STATES = statesFor('coachingnew', COACHING_NEW_USERS);
 
 /**
  * Open the login dialog on /login and submit the form in it.

@@ -5,7 +5,8 @@ import { User } from '../models/User.js';
 import { Role, DEFAULT_ROLE_TEMPLATES } from '../models/Role.js';
 import { LeaveType, DEFAULT_LEAVE_TYPES } from '../models/LeaveType.js';
 import { AcademicYear } from '../models/AcademicYear.js';
-import { hasSeats } from '@rooted/shared/utils';
+import { hasSeats, hasCoachingOrg } from '@rooted/shared/utils';
+import { ensureOngoingYearAndTerm } from './ongoingTerm.service.js';
 import { ONGOING_YEAR_NAME, ONGOING_YEAR_SPAN_DAYS } from '@rooted/shared/constants';
 import { TenantMembership } from '../models/TenantMembership.js';
 import {
@@ -73,6 +74,12 @@ async function provisionTenant(
       ],
       { session }
     );
+  }
+
+  // A coaching or tuition center needs the year and a term too (subjects, teachers and fee
+  // plans hang from them), so it gets the Ongoing year with one Ongoing term.
+  if (hasCoachingOrg(orgType)) {
+    await ensureOngoingYearAndTerm(tenant._id, { session });
   }
 
   await LeaveType.insertMany(

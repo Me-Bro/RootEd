@@ -1012,7 +1012,7 @@ describe('a study center batch is its shift', () => {
     expect(kept).toMatchObject({ name: 'Morning', startTime: '06:00', endTime: '14:00' });
   });
 
-  test('a tuition center still adds groups under a batch', async () => {
+  test('a tuition center batch is one tier too: it mirrors one section and refuses groups', async () => {
     const batch = await call(
       'post',
       '/academic/classes',
@@ -1021,7 +1021,7 @@ describe('a study center batch is its shift', () => {
       'tuition'
     );
     expect(batch.status).toBe(201);
-    expect(batch.body.section).toBeUndefined();
+    expect(batch.body.section).toMatchObject({ name: 'Maths' });
     const group = await call(
       'post',
       '/academic/sections',
@@ -1029,7 +1029,7 @@ describe('a study center batch is its shift', () => {
       { classId: batch.body._id, name: 'Group 1' },
       'tuition'
     );
-    expect(group.status).toBe(201);
+    expect(group.status).toBe(422);
   });
 });
 

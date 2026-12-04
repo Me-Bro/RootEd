@@ -723,7 +723,23 @@
       "createSectionFailed": "Failed to create section",
       "updateSectionFailed": "Failed to update section",
       "emptyTitle": "No classes yet",
-      "emptyDescription": "Create the first class to get started."
+      "emptyDescription": "Create the first class to get started.",
+      "startDate": "Start date",
+      "endDate": "End date",
+      "capacity": "Capacity",
+      "capacityHint": "Maximum learners. Leave blank for no limit.",
+      "mode": "Mode",
+      "modeNone": "Not set",
+      "modeOffline": "Offline",
+      "modeOnline": "Online",
+      "modeHybrid": "Hybrid",
+      "target": "Target (exam, board or class)",
+      "targetPlaceholder": "e.g. JEE Main, CBSE Class 10",
+      "statusUpcoming": "Upcoming",
+      "statusRunning": "Running",
+      "statusCompleted": "Completed",
+      "enrolledOf": "{{enrolled}} / {{capacity}} enrolled",
+      "enrolledCount": "{{count}} enrolled"
     },
     "students": {
       "title": "Students",
@@ -783,7 +799,8 @@
       "rosterCount_one": "{{count}} student",
       "rosterCount_other": "{{count}} students",
       "loadingMore": "Loading more…",
-      "loadMore": "Load more"
+      "loadMore": "Load more",
+      "warning_under_16": "Note: this learner is under 16. Coaching guidelines advise against enrolling learners under 16."
     },
     "myClasses": {
       "title": "My classes",
@@ -3112,7 +3129,20 @@
     "qrRegenerate": "Replace QR code",
     "qrRegenerateHint": "Replacing the code makes every printed copy stop working.",
     "qrPrint": "Print",
-    "qrFailed": "Could not create the QR code."
+    "qrFailed": "Could not create the QR code.",
+    "coachingDescription": "Your centre's profile and registration details.",
+    "profileTitle": "Centre profile",
+    "profileHint": "Choose how your centre works. It decides which features you see, and you can change it later.",
+    "profile_coaching": "Coaching",
+    "profileHint_coaching": "Exam-preparation courses with fixed course fees and test series (JEE, NEET, UPSC, boards).",
+    "profile_tuition": "Tuition",
+    "profileHint_tuition": "Home or small-group tuition billed every month.",
+    "registrationNo": "Registration number",
+    "registrationNoHint": "Printed on receipts and shown on the dashboard.",
+    "promptTitle": "Welcome! How does your centre work?",
+    "promptBody": "Pick the profile that fits best. You can change it any time in Centre settings.",
+    "promptContinue": "Continue",
+    "registrationNoLabel": "Registration no. {{no}}"
   },
   "scan": {
     "title": "Scan to check in",

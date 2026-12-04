@@ -64,6 +64,7 @@ import { Feedback } from '../models/Feedback.js';
 import { CollegeEnquiry } from '../models/CollegeEnquiry.js';
 import { hashPassword } from '../services/auth.service.js';
 import { ensureOrgCode } from '../services/orgCode.service.js';
+import { ensureOngoingYearAndTerm } from '../services/ongoingTerm.service.js';
 
 const CLEAN = process.argv.includes('--clean');
 
@@ -93,6 +94,14 @@ const USERS = {
   studyDesk: { email: 'desk@studycenter.local', username: 'test-study-desk' },
   studyMember1: { email: 'member1@studycenter.local', username: 'test-study-member1' },
   studyMember2: { email: 'member2@studycenter.local', username: 'test-study-member2' },
+  // Coaching and tuition centers (coaching_tuition_center, TICKET-012): the profile switch,
+  // one-tier batches and capacity fixtures. Each tenant is reached through its own pinned
+  // Vite instance (see apps/rooted/playwright.config.js).
+  coachingOwner: { email: 'owner@coaching.local', username: 'test-coaching-owner' },
+  coachingTeacher: { email: 'teacher@coaching.local', username: 'test-coaching-teacher' },
+  tuitionOwner: { email: 'owner@tuition.local', username: 'test-tuition-owner' },
+  // Owner of the centre with no saved profile: the first-run prompt fixture.
+  coachingNewOwner: { email: 'owner@coachingnew.local', username: 'test-coachingnew-owner' },
   // Verified, but belonging to no tenant at all — the state every
   // self-registered account starts in, and the only way to exercise
   // /onboarding. Deliberately given no membership below.
@@ -2619,6 +2628,232 @@ async function run() {
     feedback.push(doc);
   }
 
+  // ── Coaching and tuition tenants (profile switch, one-tier batches) ──────
+  // Three centres of orgType coaching_tuition_center. `coaching` and `tuition` have a saved
+  // profile; `coachingnew` has none, so the first-run prompt shows for its owner. Every batch
+  // is a Class with one mirrored Section, exactly as batch.service writes them.
+  const centreSpecs = [
+    {
+      key: 'coaching',
+      name: 'Coaching Centre',
+      orgCode: 'COACHCT2',
+      centre: { profile: 'coaching', registrationNo: 'REG/COACH/2026/001' },
+      members: [
+        ['coachingOwner', 'tenant_admin'],
+        ['coachingTeacher', 'teacher'],
+      ],
+      batches: [
+        {
+          name: 'JEE 2027',
+          capacity: 10,
+          mode: 'offline',
+          target: 'JEE Main + Advanced',
+          startDate: '2026-06-01',
+          endDate: '2027-04-30',
+          learners: 5,
+        },
+        {
+          name: 'NEET 2027',
+          capacity: 3,
+          mode: 'hybrid',
+          target: 'NEET UG',
+          startDate: '2026-06-01',
+          endDate: '2027-04-30',
+          learners: 3,
+        },
+      ],
+    },
+    {
+      key: 'tuition',
+      name: 'Tuition Centre',
+      orgCode: 'TUITNCT2',
+      centre: { profile: 'tuition' },
+      members: [['tuitionOwner', 'tenant_admin']],
+      batches: [
+        {
+          name: 'Class 9 Maths',
+          capacity: 8,
+          mode: 'offline',
+          target: 'CBSE Class 9',
+          learners: 0,
+        },
+        { name: 'Class 10 Science', mode: 'online', target: 'CBSE Class 10', learners: 0 },
+      ],
+    },
+    {
+      key: 'coachingnew',
+      name: 'New Coaching Centre',
+      orgCode: 'COACHNW2',
+      centre: undefined,
+      members: [['coachingNewOwner', 'tenant_admin']],
+      batches: [],
+    },
+  ];
+  const centreTenants = {};
+  for (const spec of centreSpecs) {
+    let centreTenant = await Tenant.findOne({ subdomain: spec.key }).lean();
+    if (!centreTenant) {
+      centreTenant = (
+        await Tenant.create({
+          name: spec.name,
+          subdomain: spec.key,
+          orgCode: spec.orgCode,
+          plan: 'starter',
+          orgType: 'coaching_tuition_center',
+          status: 'active',
+          locale: 'en',
+          timezone: 'Asia/Kolkata',
+          currency: 'INR',
+          ...(spec.centre && { settings: { centre: spec.centre } }),
+        })
+      ).toObject();
+    }
+    const centreId = centreTenant._id;
+
+    let centreRoles = await Role.find({ tenantId: centreId }, null, BYPASS_SC).lean();
+    if (centreRoles.length === 0) {
+      centreRoles = await Role.insertMany(
+        Object.entries(DEFAULT_ROLE_TEMPLATES)
+          .filter(([key]) => key !== 'front_desk')
+          .map(([key, permissions]) => ({
+            tenantId: centreId,
+            name: key.replace('_', ' '),
+            permissions,
+            isTemplate: true,
+            templateKey: key,
+          }))
+      );
+    }
+    const centreRoleByKey = Object.fromEntries(centreRoles.map((r) => [r.templateKey, r]));
+    for (const [userKey, roleKey] of spec.members) {
+      await TenantMembership.findOneAndUpdate(
+        { tenantId: centreId, userId: users[userKey]._id },
+        {
+          $setOnInsert: {
+            tenantId: centreId,
+            userId: users[userKey]._id,
+            roleIds: [centreRoleByKey[roleKey]._id],
+            status: 'active',
+          },
+        },
+        { upsert: true, ...BYPASS_SC }
+      );
+    }
+
+    // The Ongoing year and one Ongoing term, as provisioning makes them.
+    await ensureOngoingYearAndTerm(centreId);
+    const centreYear = await AcademicYear.findOne({ tenantId: centreId }, null, BYPASS_SC).lean();
+    const centreTerm = await Term.findOne({ tenantId: centreId }, null, BYPASS_SC).lean();
+
+    const batches = {};
+    let learnerNo = 0;
+    for (const def of spec.batches) {
+      const { learners, startDate, endDate, ...rest } = def;
+      // The name is the filter and the insert value below; keep it out of $set (a conflict).
+      delete rest.name;
+      const batchClass = await Class.findOneAndUpdate(
+        { tenantId: centreId, name: def.name },
+        {
+          $setOnInsert: { tenantId: centreId, name: def.name },
+          $set: {
+            ...rest,
+            ...(startDate && { startDate: new Date(`${startDate}T00:00:00Z`) }),
+            ...(endDate && { endDate: new Date(`${endDate}T00:00:00Z`) }),
+          },
+        },
+        { upsert: true, new: true, ...BYPASS_SC }
+      ).lean();
+      const batchSection = await Section.findOneAndUpdate(
+        { tenantId: centreId, classId: batchClass._id, name: def.name },
+        { $setOnInsert: { tenantId: centreId, classId: batchClass._id, name: def.name } },
+        { upsert: true, new: true, ...BYPASS_SC }
+      ).lean();
+      const learnerIds = [];
+      for (let i = 1; i <= learners; i += 1) {
+        learnerNo += 1;
+        const admissionNo = `${spec.key.toUpperCase()}-${String(learnerNo).padStart(3, '0')}`;
+        const learner = await Student.findOneAndUpdate(
+          { tenantId: centreId, admissionNo },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              admissionNo,
+              firstName: `Learner${learnerNo}`,
+              lastName: spec.name.split(' ')[0],
+              sectionId: batchSection._id,
+              status: 'active',
+            },
+          },
+          { upsert: true, new: true, ...BYPASS_SC }
+        ).lean();
+        learnerIds.push(String(learner._id));
+        await Enrollment.findOneAndUpdate(
+          { tenantId: centreId, studentId: learner._id, sectionId: batchSection._id },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              studentId: learner._id,
+              sectionId: batchSection._id,
+              status: 'active',
+            },
+          },
+          { upsert: true, ...BYPASS_SC }
+        );
+      }
+      batches[def.name] = {
+        classId: String(batchClass._id),
+        sectionId: String(batchSection._id),
+        capacity: def.capacity ?? null,
+        learnerIds,
+      };
+    }
+
+    // Three subjects for the coaching tenant, with its teacher on Physics for the JEE batch.
+    const centreSubjects = {};
+    if (spec.key === 'coaching') {
+      for (const [code, name] of [
+        ['PHY', 'Physics'],
+        ['CHE', 'Chemistry'],
+        ['MAT', 'Maths'],
+      ]) {
+        centreSubjects[name] = await Subject.findOneAndUpdate(
+          { tenantId: centreId, code },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              code,
+              name,
+              classId: batches['JEE 2027'].classId,
+            },
+          },
+          { upsert: true, new: true, ...BYPASS_SC }
+        ).lean();
+      }
+      await SubjectTeacher.updateOne(
+        {
+          tenantId: centreId,
+          subjectId: centreSubjects.Physics._id,
+          sectionId: batches['JEE 2027'].sectionId,
+          termId: centreTerm._id,
+        },
+        { $set: { teacherId: users.coachingTeacher._id } },
+        { upsert: true }
+      );
+    }
+
+    centreTenants[spec.key] = {
+      _id: String(centreId),
+      subdomain: spec.key,
+      orgType: 'coaching_tuition_center',
+      year: { _id: String(centreYear._id) },
+      term: { _id: String(centreTerm._id) },
+      batches,
+      subjects: Object.fromEntries(
+        Object.entries(centreSubjects).map(([n, sub]) => [n, { _id: String(sub._id) }])
+      ),
+    };
+  }
+
   // ── College enquiries (Career Catalyst landing page) ───────────────────────
   // One new, one already contacted: the /enquiries page and its status filter
   // have something to show without an e2e run submitting its own form first.
@@ -2652,7 +2887,13 @@ async function run() {
   }
 
   // Tenants that survived a no-wipe re-seed from before org codes existed.
-  for (const id of [tenantId, secondTenantId, tuitionTenantId, studyTenantId]) {
+  for (const id of [
+    tenantId,
+    secondTenantId,
+    tuitionTenantId,
+    studyTenantId,
+    ...Object.values(centreTenants).map((c) => c._id),
+  ]) {
     await ensureOrgCode(id);
   }
 
@@ -2670,6 +2911,10 @@ async function run() {
       subdomain: 'tuitioncenter',
       orgType: 'coaching_tuition_center',
     },
+    // Coaching / tuition centres (TICKET-012): batches, learners and the Ongoing year/term.
+    coachingTenant: centreTenants.coaching,
+    tuitionProfileTenant: centreTenants.tuition,
+    coachingNewTenant: centreTenants.coachingnew,
     studyTenant: {
       _id: studyTenantId.toString(),
       subdomain: 'studycenter',

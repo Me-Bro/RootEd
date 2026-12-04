@@ -33,6 +33,7 @@ import {
   studentCreateSchemaFor,
   studentUpdateSchemaFor,
   sectionTimesSchema,
+  coachingBatchFieldsSchema,
 } from '@rooted/shared/schemas';
 import {
   scoreToLetter,
@@ -40,6 +41,8 @@ import {
   isModuleEnabled,
   hasSeats,
   hasAutoNumbers,
+  hasCoachingOrg,
+  resolveCentreProfile,
 } from '@rooted/shared/utils';
 import { REPORT_CARD_EXCLUDED_ASSESSMENT_TYPES } from '@rooted/shared/constants';
 import { authenticate } from '../middleware/authenticate.js';
@@ -50,6 +53,7 @@ import {
   userHasPermission,
 } from '../middleware/requirePermission.js';
 import { rejectSeatsOrg } from '../middleware/requireSeatsOrg.js';
+import { rejectSectionWrite } from '../middleware/requireCoachingOrg.js';
 import { validate } from '../middleware/validate.js';
 import { redis } from '../config/redis.js';
 import { withCache, invalidateCache } from '../utils/cache.js';
@@ -87,6 +91,12 @@ import { mapImportRow } from '../utils/studentImport.js';
 import { loadTeachingLoad } from '../services/teachingLoad.service.js';
 import { endAllocationsFor, endAllAllocationsFor } from '../services/seat.service.js';
 import { createBatch, updateBatch } from '../services/batch.service.js';
+import {
+  withBatchRoom,
+  ensureEnrollment,
+  assertBatchHasRoom,
+} from '../services/enrollment.service.js';
+import { enrolmentWarnings } from '../utils/ageWarning.js';
 import { TimetablePublish } from '../models/TimetablePublish.js';
 import { AttendanceRecord } from '../models/AttendanceRecord.js';
 import { Grade } from '../models/Grade.js';
@@ -223,6 +233,12 @@ router.patch('/terms/:id', requirePermission('tenant:admin'), async (req, res, n
 
 // ── Classes ───────────────────────────────────────────────────────────────────
 
+// The coaching batch fields present in a request body (a key left out is untouched, a null
+// clears it); anything else in the body is not a batch field and is dropped.
+const BATCH_FIELD_KEYS = ['startDate', 'endDate', 'capacity', 'mode', 'target'];
+const pickBatchFields = (body) =>
+  Object.fromEntries(BATCH_FIELD_KEYS.filter((k) => k in body).map((k) => [k, body[k]]));
+
 router.post('/classes', requirePermission('tenant:admin'), async (req, res, next) => {
   try {
     const { name, gradeLevel } = req.body;
@@ -233,6 +249,12 @@ router.post('/classes', requirePermission('tenant:admin'), async (req, res, next
         endTime: req.body.endTime,
       });
       const { cls, section } = await createBatch(req.tenant._id, { name, ...times });
+      return res.status(201).json({ ...cls.toObject(), section });
+    }
+    if (hasCoachingOrg(req.tenant.orgType)) {
+      // A coaching or tuition batch carries dates, a capacity, a mode and a target.
+      const attributes = coachingBatchFieldsSchema.parse(pickBatchFields(req.body));
+      const { cls, section } = await createBatch(req.tenant._id, { name, ...attributes });
       return res.status(201).json({ ...cls.toObject(), section });
     }
     const cls = await Class.create({ tenantId: req.tenant._id, name, gradeLevel });
@@ -254,10 +276,26 @@ router.get('/classes', requirePermission('students:read'), async (req, res, next
         if (!sectionsByClass[key]) sectionsByClass[key] = [];
         sectionsByClass[key].push(s);
       }
-      const result = classes.map((c) => ({
-        ...c,
-        sections: sectionsByClass[c._id.toString()] || [],
-      }));
+      // A coaching batch shows "enrolled / capacity", so it carries its active head count.
+      const enrolledBySection = new Map();
+      if (hasCoachingOrg(req.tenant.orgType)) {
+        const counts = await Enrollment.aggregate([
+          { $match: { tenantId: req.tenant._id, status: 'active' } },
+          { $group: { _id: '$sectionId', n: { $sum: 1 } } },
+        ]);
+        for (const { _id, n } of counts) enrolledBySection.set(String(_id), n);
+      }
+      const result = classes.map((c) => {
+        const own = sectionsByClass[c._id.toString()] || [];
+        const row = { ...c, sections: own };
+        if (hasCoachingOrg(req.tenant.orgType)) {
+          row.enrolled = own.reduce(
+            (sum, sec) => sum + (enrolledBySection.get(String(sec._id)) ?? 0),
+            0
+          );
+        }
+        return row;
+      });
       return res.json(result);
     }
 
@@ -278,7 +316,19 @@ router.patch('/classes/:id', requirePermission('tenant:admin'), async (req, res,
       const patch = { name };
       // A null clears an hour; a key left out is untouched.
       for (const key of ['startTime', 'endTime']) if (key in req.body) patch[key] = times[key];
-      const batch = await updateBatch(req.tenant._id, req.params.id, patch);
+      const batch = await updateBatch(req.tenant._id, req.params.id, patch, {
+        orgType: req.tenant.orgType,
+      });
+      if (!batch) return res.status(404).json({ error: 'Not found' });
+      return res.json(batch);
+    }
+    if (hasCoachingOrg(req.tenant.orgType)) {
+      const attributes = coachingBatchFieldsSchema.parse(pickBatchFields(req.body));
+      const patch = { ...attributes };
+      if (name !== undefined) patch.name = name;
+      const batch = await updateBatch(req.tenant._id, req.params.id, patch, {
+        orgType: req.tenant.orgType,
+      });
       if (!batch) return res.status(404).json({ error: 'Not found' });
       return res.json(batch);
     }
@@ -296,30 +346,35 @@ router.patch('/classes/:id', requirePermission('tenant:admin'), async (req, res,
 
 // ── Sections ──────────────────────────────────────────────────────────────────
 
-router.post('/sections', requirePermission('tenant:admin'), async (req, res, next) => {
-  try {
-    const { classId, name, classTeacherId } = req.body;
-    if (hasSeats(req.tenant.orgType)) {
-      return res
-        .status(400)
-        .json({ error: 'A batch is its own shift. Create a batch instead of a group.' });
+router.post(
+  '/sections',
+  requirePermission('tenant:admin'),
+  rejectSectionWrite,
+  async (req, res, next) => {
+    try {
+      const { classId, name, classTeacherId } = req.body;
+      if (hasSeats(req.tenant.orgType)) {
+        return res
+          .status(400)
+          .json({ error: 'A batch is its own shift. Create a batch instead of a group.' });
+      }
+      const times = sectionTimesSchema.parse({
+        startTime: req.body.startTime,
+        endTime: req.body.endTime,
+      });
+      const section = await Section.create({
+        tenantId: req.tenant._id,
+        classId,
+        name,
+        classTeacherId,
+        ...times,
+      });
+      res.status(201).json(section);
+    } catch (err) {
+      next(err);
     }
-    const times = sectionTimesSchema.parse({
-      startTime: req.body.startTime,
-      endTime: req.body.endTime,
-    });
-    const section = await Section.create({
-      tenantId: req.tenant._id,
-      classId,
-      name,
-      classTeacherId,
-      ...times,
-    });
-    res.status(201).json(section);
-  } catch (err) {
-    next(err);
   }
-});
+);
 
 router.get('/sections', requirePermission('students:read'), async (req, res, next) => {
   try {
@@ -335,6 +390,13 @@ router.get('/sections', requirePermission('students:read'), async (req, res, nex
 router.patch('/sections/:id', requirePermission('tenant:admin'), async (req, res, next) => {
   try {
     const body = { ...req.body };
+    if (
+      hasCoachingOrg(req.tenant.orgType) &&
+      ['name', 'startTime', 'endTime'].some((k) => k in body)
+    ) {
+      // Same as a study center: the section mirrors its batch.
+      return res.status(422).json({ error: 'Edit the batch to change its name.' });
+    }
     if (hasSeats(req.tenant.orgType) && ['name', 'startTime', 'endTime'].some((k) => k in body)) {
       // The section mirrors its batch; renaming or re-timing it here would let them drift.
       return res.status(400).json({ error: 'Edit the batch to change its name or hours.' });
@@ -543,24 +605,8 @@ router.delete(
 // ── Students ──────────────────────────────────────────────────────────────────
 
 // Batch rosters (coaching/tuition/study-center) read Enrollment rows, not
-// Student.sectionId, so every student placed in a section needs a matching
-// active row. $setOnInsert keeps a completed/dropped row untouched.
-async function ensureEnrollment(tenantId, student) {
-  if (!student.sectionId) return;
-  await Enrollment.updateOne(
-    { tenantId, studentId: student._id, sectionId: student.sectionId },
-    {
-      $setOnInsert: {
-        tenantId,
-        studentId: student._id,
-        sectionId: student.sectionId,
-        status: 'active',
-        startDate: new Date(),
-      },
-    },
-    { upsert: true }
-  );
-}
+// Student.sectionId, so every student placed in a section needs a matching active row
+// (ensureEnrollment, services/enrollment.service.js, which also holds a batch's capacity).
 
 // Validates a student body against the schema for this tenant's org type (so a
 // school cannot write a coaching center's fields). The 400 carries the first
@@ -669,6 +715,9 @@ router.post('/students', requirePermission('students:write'), async (req, res, n
       fields.aadhaarLast4 = aadhaar.slice(-4);
     }
 
+    // Refused before the student exists, so a full batch never leaves a student with no place.
+    if (fields.sectionId) await assertBatchHasRoom(tenantId, fields.sectionId);
+
     const student = await createStudentNumbered(tenantId, fields, autoNumber);
     await ensureEnrollment(tenantId, student);
 
@@ -688,6 +737,11 @@ router.post('/students', requirePermission('students:write'), async (req, res, n
 
     const out = student.toObject();
     delete out.aadhaarEnc;
+    const warnings = enrolmentWarnings({
+      dateOfBirth: student.dateOfBirth,
+      coaching: Boolean(student.sectionId) && resolveCentreProfile(req.tenant) === 'coaching',
+    });
+    if (warnings.length) out.warnings = warnings;
 
     // Like the login below, a failed assignment must not lose the saved student.
     if (structure) {
@@ -891,6 +945,9 @@ router.patch('/students/:id', requirePermission('students:write'), async (req, r
     const { aadhaar, statusReason, ...rest } = body;
     if (rest.sectionId && !(await sectionExists(tenantId, rest.sectionId))) {
       return res.status(404).json({ error: 'Section not found' });
+    }
+    if (rest.sectionId && String(rest.sectionId) !== String(current.sectionId)) {
+      await assertBatchHasRoom(tenantId, rest.sectionId, current._id);
     }
 
     // A blank clears the field; anything else sets it.
@@ -1267,6 +1324,8 @@ router.post(
             if (section) resolvedSectionId = section._id;
           }
 
+          if (resolvedSectionId) await assertBatchHasRoom(tenantId, resolvedSectionId);
+
           const student = await createStudentNumbered(
             tenantId,
             { ...fields, sectionId: resolvedSectionId },
@@ -1321,8 +1380,13 @@ async function mayChangeCompletion(req, currentStatus, nextStatus) {
 
 router.post('/enrollments', requirePermission('students:write'), async (req, res, next) => {
   try {
-    const { studentId, sectionId, startDate, notes } = req.body;
+    const { studentId, sectionId, startDate, notes, overCapacity } = req.body;
     const tenantId = req.tenant._id;
+
+    // Enrolling past a batch's capacity is the owner's call, not a desk user's.
+    if (overCapacity === true && !(await userHasPermission(req, 'tenant:admin'))) {
+      return res.status(403).json({ error: 'Only an administrator can enrol past capacity' });
+    }
 
     // This upsert resets the row to `active`, which would undo a completion.
     const existing = await Enrollment.findOne({ tenantId, studentId, sectionId }, 'status').lean();
@@ -1330,18 +1394,26 @@ router.post('/enrollments', requirePermission('students:write'), async (req, res
       return res.status(403).json({ error: 'Forbidden' });
     }
 
-    const enrollment = await Enrollment.findOneAndUpdate(
-      { tenantId, studentId, sectionId },
-      {
-        $set: {
-          status: 'active',
-          startDate: startDate ? new Date(startDate) : new Date(),
-          endDate: null,
-          enrolledBy: req.user.sub,
-          notes,
-        },
-      },
-      { upsert: true, new: true, runValidators: true }
+    // The limit is checked and the row written in one step (enrollment.service.js).
+    const { value: enrollment, exceeded } = await withBatchRoom(
+      tenantId,
+      sectionId,
+      studentId,
+      { overCapacity: overCapacity === true },
+      () =>
+        Enrollment.findOneAndUpdate(
+          { tenantId, studentId, sectionId },
+          {
+            $set: {
+              status: 'active',
+              startDate: startDate ? new Date(startDate) : new Date(),
+              endDate: null,
+              enrolledBy: req.user.sub,
+              notes,
+            },
+          },
+          { upsert: true, new: true, runValidators: true }
+        )
     );
 
     // Joining a batch or shift is part of a learner's history. Re-sending an enrolment
@@ -1351,8 +1423,19 @@ router.post('/enrollments', requirePermission('students:write'), async (req, res
         after: { sectionId: enrollment.sectionId, enrollmentId: enrollment._id },
       });
     }
+    if (exceeded) {
+      await auditStudent(req, 'student.enrolled_over_capacity', studentId, {
+        after: { sectionId: enrollment.sectionId, enrollmentId: enrollment._id },
+      });
+    }
 
-    res.status(201).json(enrollment);
+    const out = enrollment.toObject();
+    if (hasCoachingOrg(req.tenant.orgType) && resolveCentreProfile(req.tenant) === 'coaching') {
+      const student = await Student.findOne({ _id: studentId, tenantId }, 'dateOfBirth').lean();
+      const warnings = enrolmentWarnings({ dateOfBirth: student?.dateOfBirth, coaching: true });
+      if (warnings.length) out.warnings = warnings;
+    }
+    res.status(201).json(out);
   } catch (err) {
     next(err);
   }

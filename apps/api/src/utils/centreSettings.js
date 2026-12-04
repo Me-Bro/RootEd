@@ -1,4 +1,4 @@
-import { hasSeats } from '@rooted/shared/utils';
+import { hasSeats, hasCoachingOrg, resolveCentreProfile } from '@rooted/shared/utils';
 
 // Defaults for a centre that has not saved any settings. Study centers start
 // owner-only for discounts; every other org type keeps today's rule (anyone with
@@ -14,5 +14,11 @@ export function resolveCentreSettings(tenant) {
     lat: saved.lat,
     lng: saved.lng,
     radiusM: saved.radiusM ?? 50,
+    // Coaching and tuition centers only: the keys are absent for every other org type, so
+    // a study center's settings still pass its strict schema when merged with a patch.
+    ...(hasCoachingOrg(tenant?.orgType) && {
+      profile: resolveCentreProfile(tenant),
+      registrationNo: saved.registrationNo,
+    }),
   };
 }

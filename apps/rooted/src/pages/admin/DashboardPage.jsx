@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { isSelfScoped } from '@rooted/shared/constants';
-import { hasSeats, isModuleEnabled } from '@rooted/shared/utils';
+import { hasCoachingOrg, hasSeats, isModuleEnabled } from '@rooted/shared/utils';
 import api from '../../lib/api.js';
 import { formatDate, formatDateTime, localDay } from '../../utils/intl.js';
 import { useAuth } from '../../contexts/useAuth.js';
@@ -667,6 +667,24 @@ function PrincipalDashboard() {
   );
 }
 
+// A coaching or tuition center's registration number, under the dashboard title when saved.
+function RegistrationNo() {
+  const { t } = useTranslation();
+  const { user } = useAuth();
+  const settings = useQuery({
+    queryKey: ['tenant-settings'],
+    queryFn: () => api.get('/tenant/settings').then((r) => r.data),
+    enabled: hasCoachingOrg(user?.orgType) && user?.systemRole !== 'super_admin',
+  });
+  const registrationNo = settings.data?.centre?.registrationNo;
+  if (!registrationNo) return null;
+  return (
+    <p data-testid="centre-registration-no" className="-mt-4 text-sm text-muted-foreground">
+      {t('centre.registrationNoLabel', { no: registrationNo })}
+    </p>
+  );
+}
+
 export default function DashboardPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
@@ -692,6 +710,7 @@ export default function DashboardPage() {
         title={t('dashboard.title')}
         description={isSuperAdmin ? t('dashboard.systemOverview') : t('dashboard.overview')}
       />
+      <RegistrationNo />
       {isSuperAdmin ? (
         <SuperAdminDashboard />
       ) : isStudentView ? (

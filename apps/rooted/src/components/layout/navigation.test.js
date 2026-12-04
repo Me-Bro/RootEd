@@ -62,9 +62,13 @@ const SCHOOL = [
 ];
 
 // Tuition and coaching centres have no expense or inventory module.
-const TUITION = SCHOOL.filter(
-  (to) => !['/expense', '/expense/budgets', '/inventory', '/inventory/depreciation'].includes(to)
-);
+// They do get the centre page, which holds the profile switch (TICKET-012).
+const TUITION = [
+  ...SCHOOL.filter(
+    (to) => !['/expense', '/expense/budgets', '/inventory', '/inventory/depreciation'].includes(to)
+  ),
+  '/tenant/centre',
+].sort();
 
 const STUDY_CENTER = [
   '/academic/classes-sections',
@@ -162,6 +166,21 @@ test('a study-center learner sees their seat and nothing else of the centre', ()
   );
 });
 
+test('a coaching / tuition centre sees the centre page but no other seats-only item', () => {
+  const seatsOnly = getNavGroups(t, 'study_center')
+    .flatMap((g) => g.items)
+    .filter((i) => i.seatsOnly && !i.alsoCoaching)
+    .map((i) => i.to);
+  const shown = hrefs(admin('coaching_tuition_center'));
+  assert.ok(shown.includes('/tenant/centre'));
+  for (const to of seatsOnly) assert.ok(!shown.includes(to), `coaching must not show ${to}`);
+  // The batches page is one tier for them, as for a study center.
+  const batches = visibleNavGroups(t, admin('coaching_tuition_center'))
+    .flatMap((g) => g.items)
+    .find((i) => i.to === '/academic/classes-sections');
+  assert.equal(batches.label, 'Batches');
+});
+
 test('no org other than a study center is ever shown a seats-only item', () => {
   const seatsOnly = getNavGroups(t, 'study_center')
     .flatMap((g) => g.items)
@@ -170,7 +189,11 @@ test('no org other than a study center is ever shown a seats-only item', () => {
   assert.ok(seatsOnly.length >= 8, 'the seats-only items are still marked');
   for (const orgType of NON_CENTRE) {
     const shown = hrefs(admin(orgType));
-    for (const to of seatsOnly) assert.ok(!shown.includes(to), `${orgType} must not show ${to}`);
+    for (const to of seatsOnly) {
+      // The centre page is the one seats-only item a coaching/tuition centre also shows.
+      if (orgType === 'coaching_tuition_center' && to === '/tenant/centre') continue;
+      assert.ok(!shown.includes(to), `${orgType} must not show ${to}`);
+    }
   }
 });
 

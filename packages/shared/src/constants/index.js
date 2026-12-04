@@ -85,6 +85,19 @@ export const CENTRE_EXPENSE_CATEGORIES = [
 export const ONGOING_YEAR_NAME = 'Ongoing';
 export const ONGOING_YEAR_SPAN_DAYS = 3650;
 
+// A coaching_tuition_center runs as one of two profiles (settings.centre.profile). The
+// profile turns features on; it never changes orgType. PROFILE_FEATURES is the one place
+// that says which: server gates (requireFeature) and the nav both read it.
+export const CENTRE_PROFILES = ['coaching', 'tuition'];
+export const DEFAULT_CENTRE_PROFILE = 'coaching';
+export const PROFILE_FEATURES = {
+  coaching: ['ranking', 'negativeMarking', 'refunds', 'priceFreeze', 'funnel'],
+  tuition: ['cycleBilling', 'monthlyProgress', 'funnel'],
+};
+
+// How a coaching or tuition batch is delivered.
+export const BATCH_MODES = ['offline', 'online', 'hybrid'];
+
 export const TENANT_STATUS = ['active', 'suspended', 'archived'];
 
 export const SYSTEM_ROLES = ['super_admin', 'support_agent'];

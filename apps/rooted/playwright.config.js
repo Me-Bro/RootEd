@@ -2,6 +2,11 @@ import { defineConfig, devices } from '@playwright/test';
 
 const STUDY_CENTER_URL = 'http://127.0.0.1:5175';
 const STUDY_CENTER_SPECS = /[\\/]tests[\\/]studycenter[\\/]/;
+// Coaching and tuition centres (TICKET-012): one pinned Vite instance each, like the study center.
+const COACHING_URL = 'http://127.0.0.1:5176';
+const TUITION_URL = 'http://127.0.0.1:5177';
+const COACHING_NEW_URL = 'http://127.0.0.1:5178';
+const CENTRE_SPECS = /[\\/]tests[\\/](coaching|tuition|coachingnew)[\\/]/;
 const STUDY_CENTER_CLOSING = /[\\/]tests[\\/]studycenter[\\/]closing[\\/].*\.spec\.js$/;
 
 export default defineConfig({
@@ -37,7 +42,7 @@ export default defineConfig({
     {
       name: 'e2e',
       testMatch: /(?<!axe)(?<!auth\.setup)\.spec\.js$/,
-      testIgnore: STUDY_CENTER_SPECS,
+      testIgnore: [STUDY_CENTER_SPECS, CENTRE_SPECS],
       dependencies: ['setup'],
       use: {
         ...devices['Desktop Chrome'],
@@ -90,6 +95,45 @@ export default defineConfig({
       dependencies: ['studycenter'],
       use: { ...devices['Desktop Chrome'], baseURL: STUDY_CENTER_URL },
     },
+
+    // Coaching centre (saved profile `coaching`). Pinned to the seeded `coaching` tenant.
+    {
+      name: 'setup-coaching',
+      testMatch: /[\\/]tests[\\/]coaching[\\/]auth\.setup\.js$/,
+      use: { baseURL: COACHING_URL },
+    },
+    {
+      name: 'coaching',
+      testMatch: /[\\/]tests[\\/]coaching[\\/].*\.spec\.js$/,
+      dependencies: ['setup-coaching'],
+      use: { ...devices['Desktop Chrome'], baseURL: COACHING_URL },
+    },
+    // Tuition centre (saved profile `tuition`).
+    {
+      name: 'setup-tuition',
+      testMatch: /[\\/]tests[\\/]tuition[\\/]auth\.setup\.js$/,
+      use: { baseURL: TUITION_URL },
+    },
+    {
+      name: 'tuition',
+      testMatch: /[\\/]tests[\\/]tuition[\\/].*\.spec\.js$/,
+      dependencies: ['setup-tuition'],
+      use: { ...devices['Desktop Chrome'], baseURL: TUITION_URL },
+    },
+    // A coaching centre with no saved profile, for the first-run prompt. The spec consumes that
+    // state (choosing a profile saves it), so re-seed with `pnpm --filter api seed:test:clean`
+    // before running it again.
+    {
+      name: 'setup-coachingnew',
+      testMatch: /[\\/]tests[\\/]coachingnew[\\/]auth\.setup\.js$/,
+      use: { baseURL: COACHING_NEW_URL },
+    },
+    {
+      name: 'coachingnew',
+      testMatch: /[\\/]tests[\\/]coachingnew[\\/].*\.spec\.js$/,
+      dependencies: ['setup-coachingnew'],
+      use: { ...devices['Desktop Chrome'], baseURL: COACHING_NEW_URL },
+    },
   ],
 
   webServer: [
@@ -109,5 +153,15 @@ export default defineConfig({
         VITE_API_URL: `${STUDY_CENTER_URL}/__api`,
       },
     },
+    ...[
+      ['coaching', COACHING_URL, 5176],
+      ['tuition', TUITION_URL, 5177],
+      ['coachingnew', COACHING_NEW_URL, 5178],
+    ].map(([subdomain, url, port]) => ({
+      command: `npx vite --mode test --port ${port} --strictPort`,
+      url,
+      reuseExistingServer: true,
+      env: { E2E_TENANT_SUBDOMAIN: subdomain, VITE_API_URL: `${url}/__api` },
+    })),
   ],
 });

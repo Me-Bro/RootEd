@@ -723,7 +723,23 @@
       "createSectionFailed": "अनुभाग बनाने में विफल",
       "updateSectionFailed": "अनुभाग अपडेट करने में विफल",
       "emptyTitle": "अभी तक कोई कक्षा नहीं",
-      "emptyDescription": "शुरू करने के लिए पहली कक्षा बनाएं।"
+      "emptyDescription": "शुरू करने के लिए पहली कक्षा बनाएं।",
+      "startDate": "शुरू होने की तारीख",
+      "endDate": "समाप्ति की तारीख",
+      "capacity": "क्षमता",
+      "capacityHint": "अधिकतम शिक्षार्थी। सीमा न हो तो खाली छोड़ें।",
+      "mode": "माध्यम",
+      "modeNone": "तय नहीं",
+      "modeOffline": "ऑफ़लाइन",
+      "modeOnline": "ऑनलाइन",
+      "modeHybrid": "हाइब्रिड",
+      "target": "लक्ष्य (परीक्षा, बोर्ड या कक्षा)",
+      "targetPlaceholder": "जैसे JEE Main, CBSE कक्षा 10",
+      "statusUpcoming": "आने वाला",
+      "statusRunning": "चल रहा है",
+      "statusCompleted": "पूर्ण",
+      "enrolledOf": "{{enrolled}} / {{capacity}} नामांकित",
+      "enrolledCount": "{{count}} नामांकित"
     },
     "students": {
       "title": "छात्र",
@@ -783,7 +799,8 @@
       "rosterCount_one": "{{count}} छात्र",
       "rosterCount_other": "{{count}} छात्र",
       "loadingMore": "अधिक लोड हो रहा है…",
-      "loadMore": "अधिक लोड करें"
+      "loadMore": "अधिक लोड करें",
+      "warning_under_16": "ध्यान दें: यह शिक्षार्थी 16 वर्ष से कम आयु का है। कोचिंग दिशानिर्देश 16 वर्ष से कम आयु के शिक्षार्थियों को नामांकित न करने की सलाह देते हैं।"
     },
     "myClasses": {
       "title": "मेरी कक्षाएँ",
@@ -3112,7 +3129,20 @@
     "qrRegenerate": "QR कोड बदलें",
     "qrRegenerateHint": "कोड बदलने पर छपी हुई सभी प्रतियाँ काम करना बंद कर देंगी।",
     "qrPrint": "प्रिंट करें",
-    "qrFailed": "QR कोड नहीं बनाया जा सका।"
+    "qrFailed": "QR कोड नहीं बनाया जा सका।",
+    "coachingDescription": "आपके केंद्र की प्रोफ़ाइल और पंजीकरण विवरण।",
+    "profileTitle": "केंद्र प्रोफ़ाइल",
+    "profileHint": "चुनें कि आपका केंद्र कैसे चलता है। इससे तय होता है कि आपको कौन-सी सुविधाएँ दिखेंगी; इसे बाद में बदला जा सकता है।",
+    "profile_coaching": "कोचिंग",
+    "profileHint_coaching": "तय कोर्स फीस और टेस्ट सीरीज़ वाले परीक्षा-तैयारी कोर्स (JEE, NEET, UPSC, बोर्ड)।",
+    "profile_tuition": "ट्यूशन",
+    "profileHint_tuition": "हर महीने की फीस वाली होम या छोटे समूह की ट्यूशन।",
+    "registrationNo": "पंजीकरण संख्या",
+    "registrationNoHint": "रसीदों पर छपती है और डैशबोर्ड पर दिखती है।",
+    "promptTitle": "स्वागत है! आपका केंद्र कैसे चलता है?",
+    "promptBody": "जो प्रोफ़ाइल सबसे ठीक बैठे उसे चुनें। इसे कभी भी केंद्र सेटिंग्स में बदला जा सकता है।",
+    "promptContinue": "जारी रखें",
+    "registrationNoLabel": "पंजीकरण संख्या: {{no}}"
   },
   "scan": {
     "title": "चेक-इन के लिए स्कैन करें",

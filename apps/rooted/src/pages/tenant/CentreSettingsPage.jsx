@@ -8,12 +8,97 @@ import { PageHeader } from '../../components/ui/PageHeader.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Input } from '../../components/ui/Input.jsx';
 import { apiError, numberOrUndefined, roundCoord } from '../../utils/studyCenter.js';
+import { hasCoachingOrg } from '@rooted/shared/utils';
+import { useAuth } from '../../contexts/useAuth.js';
+import CentreProfileChoice from '../../components/tenant/CentreProfileChoice.jsx';
 
 const POLICIES = ['owner', 'desk', 'staff'];
 
+// A coaching or tuition center's profile (which features it has) and registration number.
+function CoachingCentreSettings() {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const [edits, setEdits] = useState({});
+
+  const settings = useQuery({
+    queryKey: ['tenant-settings'],
+    queryFn: () => api.get('/tenant/settings').then((r) => r.data),
+  });
+  const current = { ...(settings.data?.centre ?? {}), ...edits };
+  const change = (patch) => {
+    setSaved(false);
+    setEdits((e) => ({ ...e, ...patch }));
+  };
+
+  const save = useMutation({
+    mutationFn: () =>
+      api.patch('/tenant/settings', {
+        centre: { profile: current.profile, registrationNo: current.registrationNo ?? '' },
+      }),
+    onSuccess: () => {
+      setError('');
+      setSaved(true);
+      setEdits({});
+      queryClient.invalidateQueries({ queryKey: ['tenant-settings'] });
+    },
+    onError: (err) => {
+      setSaved(false);
+      setError(apiError(err, t('centre.saveFailed')));
+    },
+  });
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader title={t('centre.title')} description={t('centre.coachingDescription')} />
+
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {saved && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t('centre.saved')}
+        </p>
+      )}
+
+      <Card>
+        <CardContent className="flex flex-col gap-4 pt-4">
+          <CentreProfileChoice
+            value={current.profile}
+            onChange={(profile) => change({ profile })}
+          />
+          <div className="max-w-md">
+            <Input
+              id="centre-registration-no"
+              label={t('centre.registrationNo')}
+              value={current.registrationNo ?? ''}
+              maxLength={60}
+              onChange={(e) => change({ registrationNo: e.target.value })}
+            />
+            <p className="mt-1 text-xs text-muted-foreground">{t('centre.registrationNoHint')}</p>
+          </div>
+          <div>
+            <Button disabled={save.isPending || settings.isLoading} onClick={() => save.mutate()}>
+              {save.isPending ? t('auth.saving') : t('common.save')}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+export default function CentreSettingsPage() {
+  const { user } = useAuth();
+  return hasCoachingOrg(user?.orgType) ? <CoachingCentreSettings /> : <StudyCentreSettings />;
+}
+
 // Opening hours and who may give a discount, for a study center. The API fills in
 // defaults, so an unsaved value is never blank here.
-export default function CentreSettingsPage() {
+function StudyCentreSettings() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [error, setError] = useState('');

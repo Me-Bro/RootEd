@@ -4,9 +4,9 @@
 // saved either way).
 const BASE = 'academic.students';
 
-/** `{ key, params, feeKey }`: the sentence to show, and an extra one when the fee could not be assigned. */
+/** `{ key, params, feeKey, warningKeys }`: the sentence to show, one more when the fee could not be assigned, and any advice. */
 export function addedMessage(notice) {
-  const { name, email, loginError, feeError } = notice;
+  const { name, email, loginError, feeError, warnings } = notice;
   let key = `${BASE}.addedGeneric`;
   let params = { name };
   if (email) {
@@ -16,7 +16,13 @@ export function addedMessage(notice) {
     key = `${BASE}.addedNoLogin`;
     params = { name, reason: loginError };
   }
-  return { key, params, feeKey: feeError ? `${BASE}.feeNotAssigned` : null };
+  return {
+    key,
+    params,
+    feeKey: feeError ? `${BASE}.feeNotAssigned` : null,
+    // Advice that never blocks the add (the student is saved): under-16 at a coaching centre.
+    warningKeys: (warnings ?? []).map((w) => `${BASE}.warning_${w}`),
+  };
 }
 
 /** The notice to carry to the profile page from a create response, or null without one. */
@@ -28,5 +34,6 @@ export function noticeFromCreated(student) {
     email: student.account?.email,
     loginError: student.loginError,
     feeError: student.feeError,
+    warnings: student.warnings,
   };
 }

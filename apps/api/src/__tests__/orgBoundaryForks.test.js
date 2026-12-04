@@ -47,6 +47,9 @@ const { errorHandler } = await import('../middleware/errorHandler.js');
 const { studentCreateSchemaFor, studentUpdateSchemaFor } = await import('@rooted/shared/schemas');
 
 const OTHER_ORGS = ['school', 'college', 'coaching_tuition_center'];
+// Orgs with the school's two tiers and no centre settings. A coaching or tuition center has
+// one tier (the batch) and its own profile settings since TICKET-012.
+const PLAIN_ORGS = ['school', 'college'];
 const ORGS = [...OTHER_ORGS, 'study_center'];
 
 const tenants = {};
@@ -134,8 +137,8 @@ const makeClass = (orgType, name = 'Grade 1') =>
   Class.create({ tenantId: tenants[orgType]._id, name, gradeLevel: 1 });
 
 describe('batches and sections (academic.js)', () => {
-  test('a class keeps its plain shape outside a study center and gains a mirrored section inside one', async () => {
-    for (const orgType of OTHER_ORGS) {
+  test('a class keeps its plain shape in a school or college and gains a mirrored section in a one-tier center', async () => {
+    for (const orgType of PLAIN_ORGS) {
       const res = await call('post', '/academic/classes', orgType, {
         name: `Plain ${orgType}`,
         gradeLevel: 2,
@@ -149,6 +152,12 @@ describe('batches and sections (academic.js)', () => {
         await Section.countDocuments({ tenantId: tenants[orgType]._id, classId: res.body._id })
       ).toBe(0);
     }
+    const coaching = await call('post', '/academic/classes', 'coaching_tuition_center', {
+      name: 'JEE 2027',
+      capacity: 30,
+    });
+    expect(coaching.status).toBe(201);
+    expect(coaching.body.section).toMatchObject({ name: 'JEE 2027' });
     const centre = await call('post', '/academic/classes', 'study_center', {
       name: 'Morning',
       startTime: '06:00',
@@ -158,8 +167,8 @@ describe('batches and sections (academic.js)', () => {
     expect(centre.body.section).toMatchObject({ name: 'Morning', startTime: '06:00' });
   });
 
-  test('POST /sections: other orgs create one, a study center is told to create a batch', async () => {
-    for (const orgType of OTHER_ORGS) {
+  test('POST /sections: a school or college creates one, a one-tier center is told to create a batch', async () => {
+    for (const orgType of PLAIN_ORGS) {
       const cls = await makeClass(orgType, `For sections ${orgType}`);
       const res = await call('post', '/academic/sections', orgType, {
         classId: String(cls._id),
@@ -167,6 +176,12 @@ describe('batches and sections (academic.js)', () => {
       });
       expect({ orgType, status: res.status }).toEqual({ orgType, status: 201 });
     }
+    const coachingClass = await makeClass('coaching_tuition_center', 'Coaching class');
+    const coaching = await call('post', '/academic/sections', 'coaching_tuition_center', {
+      classId: String(coachingClass._id),
+      name: 'A',
+    });
+    expect(coaching.status).toBe(422);
     const cls = await makeClass('study_center', 'Centre class');
     const res = await call('post', '/academic/sections', 'study_center', {
       classId: String(cls._id),
@@ -176,8 +191,8 @@ describe('batches and sections (academic.js)', () => {
     expect(res.body.error).toMatch(/own shift/);
   });
 
-  test('PATCH /sections/:id: other orgs may rename, a study center must edit the batch', async () => {
-    for (const orgType of OTHER_ORGS) {
+  test('PATCH /sections/:id: a school or college may rename, a one-tier center must edit the batch', async () => {
+    for (const orgType of PLAIN_ORGS) {
       const cls = await makeClass(orgType, `Rename ${orgType}`);
       const section = await Section.create({
         tenantId: tenants[orgType]._id,
@@ -193,6 +208,19 @@ describe('batches and sections (academic.js)', () => {
         name: 'New',
       });
     }
+    const coachingClass = await makeClass('coaching_tuition_center', 'Coaching mirror');
+    const coachingSection = await Section.create({
+      tenantId: tenants.coaching_tuition_center._id,
+      classId: coachingClass._id,
+      name: 'Coaching mirror',
+    });
+    const coachingRes = await call(
+      'patch',
+      `/academic/sections/${coachingSection._id}`,
+      'coaching_tuition_center',
+      { name: 'Drift' }
+    );
+    expect(coachingRes.status).toBe(422);
     const cls = await makeClass('study_center', 'Mirror');
     const section = await Section.create({
       tenantId: tenants.study_center._id,
@@ -309,8 +337,10 @@ describe('fee structures (fee.js)', () => {
 });
 
 describe('tenant settings (tenant.js)', () => {
-  test('GET /settings carries the centre settings only for a study center', async () => {
-    for (const orgType of OTHER_ORGS) {
+  test('GET /settings carries the centre settings only for a study center, and the profile for coaching', async () => {
+    const coaching = await call('get', '/tenant/settings', 'coaching_tuition_center');
+    expect(coaching.body.centre).toEqual({ profile: 'coaching' });
+    for (const orgType of PLAIN_ORGS) {
       const res = await call('get', '/tenant/settings', orgType);
       expect({ orgType, status: res.status, centre: res.body.centre }).toEqual({
         orgType,
@@ -328,7 +358,13 @@ describe('tenant settings (tenant.js)', () => {
   });
 
   test('PATCH /settings with centre fields and POST /centre/qr are refused outside a study center', async () => {
-    for (const orgType of OTHER_ORGS) {
+    // A coaching center may save its profile, but not a study center's settings.
+    const coachingPatch = await call('patch', '/tenant/settings', 'coaching_tuition_center', {
+      centre: { discountPolicy: 'desk' },
+    });
+    expect(coachingPatch.status).toBe(400);
+    expect((await call('post', '/tenant/centre/qr', 'coaching_tuition_center')).status).toBe(400);
+    for (const orgType of PLAIN_ORGS) {
       const patch = await call('patch', '/tenant/settings', orgType, {
         centre: { discountPolicy: 'desk' },
       });
