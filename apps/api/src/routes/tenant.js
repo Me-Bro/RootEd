@@ -167,8 +167,8 @@ router.get('/settings', async (req, res, next) => {
     if (hasSeats(tenant.orgType)) tenant.centre = resolveCentreSettings(req.tenant);
     // A coaching or tuition center gets just its profile and registration number.
     if (hasCoachingOrg(tenant.orgType)) {
-      const { profile, registrationNo } = resolveCentreSettings(req.tenant);
-      tenant.centre = { profile, registrationNo };
+      const { profile, registrationNo, alerts } = resolveCentreSettings(req.tenant);
+      tenant.centre = { profile, registrationNo, alerts };
     }
     // The QR token is what lets a phone check in: only an owner sees it.
     const qrToken = tenant.settings?.centre?.qrToken;
@@ -277,7 +277,16 @@ router.patch('/settings', requirePermission('tenant:admin'), async (req, res, ne
     }
     if (centre && hasCoachingOrg(req.tenant.orgType)) {
       const saved = coachingCentreSettingsSchema.parse(centre);
-      for (const [key, value] of Object.entries(saved)) $set[`settings.centre.${key}`] = value;
+      for (const [key, value] of Object.entries(saved)) {
+        // Nested switches are written one by one so saving one keeps the others.
+        if (key === 'alerts') {
+          for (const [alert, on] of Object.entries(value)) {
+            $set[`settings.centre.alerts.${alert}`] = on;
+          }
+        } else {
+          $set[`settings.centre.${key}`] = value;
+        }
+      }
     } else if (centre) {
       if (!hasSeats(req.tenant.orgType)) {
         throw new AppError('Centre settings are only available for study centers', 400);

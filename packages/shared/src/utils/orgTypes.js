@@ -73,3 +73,10 @@ export function hasFeature(tenant, key) {
   const profile = resolveCentreProfile(tenant);
   return profile !== null && PROFILE_FEATURES[profile].includes(key);
 }
+
+// True where a fee structure may bill every month or week (`cycle`): study centers, and
+// coaching/tuition centers on the tuition profile. Takes a tenant-like object
+// ({ orgType, settings }) because the answer depends on the profile, not the org type alone.
+export function hasCycleBilling(tenant) {
+  return hasSeats(tenant?.orgType) || hasFeature(tenant, 'cycleBilling');
+}

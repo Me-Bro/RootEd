@@ -8,6 +8,9 @@ export const coachingCentreSettingsSchema = z
   .object({
     profile: z.enum(CENTRE_PROFILES).optional(),
     registrationNo: z.string().trim().max(60).optional(),
+    // Per-tenant switches for automatic alerts; on unless set false. Only `fee` is read so far
+    // (the fee reminder worker); later phases add the others.
+    alerts: z.object({ fee: z.boolean().optional() }).strict().optional(),
   })
   .strict();
 

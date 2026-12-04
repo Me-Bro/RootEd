@@ -40,6 +40,7 @@ import {
   isBatchOrgType,
   isModuleEnabled,
   hasSeats,
+  hasCycleBilling,
   hasAutoNumbers,
   hasCoachingOrg,
   resolveCentreProfile,
@@ -985,10 +986,10 @@ router.patch('/students/:id', requirePermission('students:write'), async (req, r
     if (!student) return res.status(404).json({ error: 'Not found' });
     if (set.sectionId) await ensureEnrollment(tenantId, student);
 
-    // Study centers: a learner who withdraws stops being billed from today and gives
+    // Cycle billing (study and tuition centers): a learner who withdraws stops being billed from today and gives
     // up their seats; one who comes back is billed again from today, never for the
     // days away.
-    if (body.status && hasSeats(req.tenant.orgType)) {
+    if (body.status && hasCycleBilling(req.tenant)) {
       await syncBillingWithStatus({
         tenant: req.tenant,
         studentId: student._id,

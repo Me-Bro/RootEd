@@ -4,6 +4,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { hasSeats } from '@rooted/shared/utils';
 import { DOCUMENT_KINDS } from '@rooted/shared/schemas';
 import StudentSeatsPanel from '../../components/study/StudentSeatsPanel.jsx';
+import StudentFeeStructurePanel from '../../components/students/StudentFeeStructurePanel.jsx';
+import ExitRefundDialog from '../../components/fee/ExitRefundDialog.jsx';
+import { useCentreProfile } from '../../hooks/useCentreProfile.js';
 import { useTranslation } from 'react-i18next';
 import api from '../../lib/api.js';
 import { useAuth } from '../../contexts/useAuth.js';
@@ -603,6 +606,8 @@ export default function StudentDetailPage() {
   const permissions = user?.permissions ?? [];
   const [showEdit, setShowEdit] = useState(false);
   const [statusTarget, setStatusTarget] = useState(null);
+  const [showExit, setShowExit] = useState(false);
+  const { has: centreHas } = useCentreProfile();
   const { sections } = useClassSections();
 
   // Arriving from "Add student" carries a notice about the new student's login and fee.
@@ -675,6 +680,25 @@ export default function StudentDetailPage() {
               {t('academic.studentDetail.feesHeading')}
             </h2>
             <FeeSummary studentId={id} />
+            {centreHas('cycleBilling') && (
+              <div className="mt-4 border-t border-border pt-4">
+                <StudentFeeStructurePanel
+                  studentId={id}
+                  canWrite={permissions.includes('fees:write')}
+                />
+              </div>
+            )}
+            {centreHas('refunds') && student.status === 'active' && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                data-testid="exit-refund-open"
+                onClick={() => setShowExit(true)}
+              >
+                {t('fee.exitRefund.action')}
+              </Button>
+            )}
           </div>
         )}
         {canWrite && (
@@ -784,6 +808,14 @@ export default function StudentDetailPage() {
           onOpenChange={setShowEdit}
           student={student}
           sections={sections}
+        />
+      )}
+      {showExit && (
+        <ExitRefundDialog
+          open={showExit}
+          onOpenChange={setShowExit}
+          studentId={id}
+          canConfirm={permissions.includes('fees:write')}
         />
       )}
       {statusTarget && (

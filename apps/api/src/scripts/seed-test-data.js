@@ -2661,6 +2661,16 @@ async function run() {
           endDate: '2027-04-30',
           learners: 3,
         },
+        // One learner who has paid the whole course fee: the exit-refund e2e consumes it.
+        {
+          name: 'Crash Course 2026',
+          capacity: 10,
+          mode: 'offline',
+          target: 'Revision',
+          startDate: '2026-06-01',
+          endDate: '2027-04-30',
+          learners: 1,
+        },
       ],
     },
     {
@@ -2841,6 +2851,178 @@ async function run() {
       );
     }
 
+    // Fees (TICKET-012 phase 2). Dates are relative to the seeding day (the centre's IST day),
+    // so "due in 3 days" and "overdue" stay true whenever the seed is run.
+    const seedToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(
+      new Date()
+    );
+    const seedDay = (offset) => {
+      const [y, m, d] = seedToday.split('-').map(Number);
+      return new Date(Date.UTC(y, m - 1, d + offset));
+    };
+    let centreFees;
+    if (spec.key === 'coaching') {
+      // A 30,000 course fee in 3 installments, with three JEE learners: one with an
+      // installment due in 3 days, one overdue, one fully paid (for the exit-refund flow).
+      const courseStructure = await FeeStructure.findOneAndUpdate(
+        { tenantId: centreId, name: 'JEE Course Fee', academicYearId: centreYear._id },
+        {
+          $setOnInsert: {
+            tenantId: centreId,
+            name: 'JEE Course Fee',
+            academicYearId: centreYear._id,
+            applicableTo: 'student',
+            components: [{ label: 'Course fee', amount: 30000 }],
+            installments: [
+              { label: 'Installment 1', amount: 10000, dueDate: seedDay(-30) },
+              { label: 'Installment 2', amount: 10000, dueDate: seedDay(30) },
+              { label: 'Installment 3', amount: 10000, dueDate: seedDay(60) },
+            ],
+          },
+        },
+        { upsert: true, new: true, ...BYPASS_SC }
+      ).lean();
+      const [dueSoonId, overdueId] = batches['JEE 2027'].learnerIds;
+      const [paidId] = batches['Crash Course 2026'].learnerIds;
+      const assignmentFor = async (studentId, installments, payments) => {
+        const paidTotal = payments.reduce((sum, p) => sum + p.amount, 0);
+        const assignment = await FeeAssignment.findOneAndUpdate(
+          { tenantId: centreId, studentId, feeStructureId: courseStructure._id },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              studentId,
+              feeStructureId: courseStructure._id,
+              academicYearId: centreYear._id,
+              totalAmount: 30000,
+              dueDate: installments[installments.length - 1].dueDate,
+              installments,
+              status: paidTotal >= 30000 ? 'paid' : paidTotal > 0 ? 'partial' : 'unpaid',
+            },
+          },
+          { upsert: true, new: true, ...BYPASS_SC }
+        ).lean();
+        for (const p of payments) {
+          await FeePayment.findOneAndUpdate(
+            { tenantId: centreId, receiptNumber: p.receipt },
+            {
+              $setOnInsert: {
+                tenantId: centreId,
+                assignmentId: assignment._id,
+                studentId,
+                amount: p.amount,
+                paymentMethod: 'cash',
+                receiptNumber: p.receipt,
+                paymentDate: seedDay(p.dayOffset),
+                collectedBy: users.coachingOwner._id,
+                installmentIndex: p.index,
+              },
+            },
+            { upsert: true, ...BYPASS_SC }
+          );
+        }
+        return assignment;
+      };
+      const row = (label, amount, dueOffset, paidAmount = 0) => ({
+        label,
+        amount,
+        dueDate: seedDay(dueOffset),
+        paidAmount,
+        status: paidAmount >= amount ? 'paid' : paidAmount > 0 ? 'partial' : 'unpaid',
+      });
+      const dueSoon = await assignmentFor(
+        dueSoonId,
+        [
+          row('Installment 1', 10000, -30, 10000),
+          row('Installment 2', 10000, 3),
+          row('Installment 3', 10000, 60),
+        ],
+        [{ amount: 10000, index: 0, dayOffset: -35, receipt: 'RCP-SEED-DUESOON-1' }]
+      );
+      const overdue = await assignmentFor(
+        overdueId,
+        [
+          row('Installment 1', 10000, -14),
+          row('Installment 2', 10000, 30),
+          row('Installment 3', 10000, 60),
+        ],
+        []
+      );
+      const paidFull = await assignmentFor(
+        paidId,
+        [
+          row('Installment 1', 10000, -30, 10000),
+          row('Installment 2', 10000, -10, 10000),
+          row('Installment 3', 10000, 5, 10000),
+        ],
+        [
+          { amount: 10000, index: 0, dayOffset: -35, receipt: 'RCP-SEED-PAIDFULL-1' },
+          { amount: 10000, index: 1, dayOffset: -12, receipt: 'RCP-SEED-PAIDFULL-2' },
+          { amount: 10000, index: 2, dayOffset: -2, receipt: 'RCP-SEED-PAIDFULL-3' },
+        ]
+      );
+      centreFees = {
+        courseStructure: { _id: String(courseStructure._id) },
+        dueSoonAssignment: { _id: String(dueSoon._id), studentId: dueSoonId },
+        overdueAssignment: { _id: String(overdue._id), studentId: overdueId },
+        paidAssignment: { _id: String(paidFull._id), studentId: paidId },
+      };
+    }
+    if (spec.key === 'tuition') {
+      // A monthly tuition fee and one learner (no batch) on it since 10 days ago.
+      const monthly = await FeeStructure.findOneAndUpdate(
+        { tenantId: centreId, name: 'Monthly tuition', academicYearId: centreYear._id },
+        {
+          $setOnInsert: {
+            tenantId: centreId,
+            name: 'Monthly tuition',
+            academicYearId: centreYear._id,
+            applicableTo: 'student',
+            cycle: 'monthly',
+            components: [{ label: 'Monthly fee', amount: 1200 }],
+          },
+        },
+        { upsert: true, new: true, ...BYPASS_SC }
+      ).lean();
+      const planStudent = await Student.findOneAndUpdate(
+        { tenantId: centreId, admissionNo: 'TUITION-PLAN-1' },
+        {
+          $setOnInsert: {
+            tenantId: centreId,
+            admissionNo: 'TUITION-PLAN-1',
+            firstName: 'Plan',
+            lastName: 'Learner',
+            status: 'active',
+          },
+        },
+        { upsert: true, new: true, ...BYPASS_SC }
+      ).lean();
+      const plan = await FeeAssignment.findOneAndUpdate(
+        { tenantId: centreId, studentId: planStudent._id, billing: { $exists: true } },
+        {
+          $setOnInsert: {
+            tenantId: centreId,
+            studentId: planStudent._id,
+            feeStructureId: monthly._id,
+            academicYearId: centreYear._id,
+            totalAmount: 1200,
+            billing: {
+              segments: [
+                { feeStructureId: monthly._id, cycle: 'monthly', amount: 1200, from: seedDay(-10) },
+              ],
+              pauses: [],
+            },
+          },
+        },
+        { upsert: true, new: true, ...BYPASS_SC }
+      ).lean();
+      centreFees = {
+        monthlyStructure: { _id: String(monthly._id) },
+        planStudent: { _id: String(planStudent._id) },
+        planAssignment: { _id: String(plan._id) },
+      };
+    }
+
     centreTenants[spec.key] = {
       _id: String(centreId),
       subdomain: spec.key,
@@ -2851,6 +3033,7 @@ async function run() {
       subjects: Object.fromEntries(
         Object.entries(centreSubjects).map(([n, sub]) => [n, { _id: String(sub._id) }])
       ),
+      ...(centreFees && { fees: centreFees }),
     };
   }
 

@@ -1517,7 +1517,10 @@
       "total": "Total",
       "noneFound": "No fee structures found.",
       "activate": "Activate",
-      "deactivate": "Deactivate"
+      "deactivate": "Deactivate",
+      "frozenNotOwner": "Ask the owner to change this fee, or create a new fee structure for the new price.",
+      "overrideReason": "Reason for changing the price (owner only)",
+      "overrideHint": "The guideline is that a fee is not changed once learners are on it. Your reason is saved in the audit log."
     },
     "collection": {
       "backToFees": "Back to fees",
@@ -1587,6 +1590,25 @@
       "tabDefaulters": "Defaulters",
       "tabAssignments": "Assignments",
       "tabPayments": "Payments"
+    },
+    "exitRefund": {
+      "action": "Exit / refund",
+      "title": "Learner leaving: refund",
+      "exitDate": "Last day attended",
+      "loading": "Working out the refund…",
+      "loadFailed": "Could not work out the refund.",
+      "batch": "Batch",
+      "course": "Course fee",
+      "paid": "Paid so far",
+      "consumed": "Used so far (pro rata)",
+      "refundable": "Refund due",
+      "days": "{{elapsed}} of {{total}} course days used. Unpaid installments reduce nothing.",
+      "outsideWindow": "This exit was more than 10 days ago. The refund can still be made, and it will be marked as outside the 10-day window.",
+      "reason": "Reason (optional)",
+      "confirm": "Refund and end enrolment",
+      "confirming": "Refunding…",
+      "done": "Refund recorded and the learner has left the batch.",
+      "failed": "Could not record the refund."
     }
   },
   "expense": {
@@ -3142,7 +3164,9 @@
     "promptTitle": "Welcome! How does your centre work?",
     "promptBody": "Pick the profile that fits best. You can change it any time in Centre settings.",
     "promptContinue": "Continue",
-    "registrationNoLabel": "Registration no. {{no}}"
+    "registrationNoLabel": "Registration no. {{no}}",
+    "feeReminders": "Send fee reminders",
+    "feeRemindersHint": "Emails the learner and parents 3 days before a fee is due, on the day, and every week while it is overdue."
   },
   "scan": {
     "title": "Scan to check in",

@@ -54,6 +54,7 @@ const { default: studentHistoryRouter } = await import('../routes/studentHistory
 const { default: feeRouter } = await import('../routes/fee.js');
 const { default: expenseRouter } = await import('../routes/expense.js');
 const { requireSeatsOrg, rejectSeatsOrg } = await import('../middleware/requireSeatsOrg.js');
+const { requireCycleBilling } = await import('../middleware/requireCycleBilling.js');
 const { signAccessToken, hashPassword } = await import('../services/auth.service.js');
 const { errorHandler } = await import('../middleware/errorHandler.js');
 
@@ -86,6 +87,7 @@ function discover(router, prefix) {
     const gates = [];
     if (routerGated || handles.includes(requireSeatsOrg)) gates.push('seats');
     if (handles.includes(rejectSeatsOrg)) gates.push('reject');
+    if (handles.includes(requireCycleBilling)) gates.push('cycle');
     for (const method of Object.keys(layer.route.methods)) {
       found.push({ key: `${method.toUpperCase()} ${prefix}${layer.route.path}`, gates });
     }
@@ -103,7 +105,6 @@ const gatedKeys = (gate) =>
 // Reviewed lists. Changing a gate means changing this list in the same commit, on purpose.
 const SEATS_ONLY_ROUTES = [
   'DELETE /academic/seats/:id',
-  'DELETE /fee/students/:studentId/assignments/:id',
   'GET /academic/seat-allocations',
   'GET /academic/seats',
   'GET /academic/seats/availability',
@@ -123,7 +124,6 @@ const SEATS_ONLY_ROUTES = [
   'GET /fee/reports/finance-overview',
   'GET /fee/reports/monthly-collection',
   'GET /fee/reports/pending',
-  'GET /fee/students/:studentId/billing',
   'GET /me/seat',
   'PATCH /academic/seat-allocations/:id',
   'PATCH /academic/seats/:id',
@@ -137,9 +137,14 @@ const SEATS_ONLY_ROUTES = [
   'POST /academic/walk-ins/:id/erase-contact',
   'POST /fee/sales',
   'POST /fee/sales/:id/void',
+  'POST /me/visits/scan',
+];
+// Cycle billing: study centers, and coaching/tuition centers on the tuition profile.
+const CYCLE_BILLING_ROUTES = [
+  'DELETE /fee/students/:studentId/assignments/:id',
+  'GET /fee/students/:studentId/billing',
   'POST /fee/students/:studentId/pause',
   'POST /fee/students/:studentId/resume',
-  'POST /me/visits/scan',
   'PUT /fee/students/:studentId/structure',
 ];
 const ROLL_CALL_ONLY_ROUTES = ['POST /academic/attendance'];
@@ -245,6 +250,10 @@ describe('which routes carry a gate', () => {
     expect(gatedKeys('seats')).toEqual(SEATS_ONLY_ROUTES);
   });
 
+  test('the cycle-billing routes are exactly the reviewed list', () => {
+    expect(gatedKeys('cycle')).toEqual(CYCLE_BILLING_ROUTES);
+  });
+
   test('the roll-call-only routes are exactly the reviewed list', () => {
     expect(gatedKeys('reject')).toEqual(ROLL_CALL_ONLY_ROUTES);
   });
@@ -287,6 +296,48 @@ describe('seats-only routes', () => {
       expect(res.body.error).not.toBe(GATE_MESSAGE);
     }
   );
+});
+
+describe('cycle-billing routes', () => {
+  // A default coaching center is on the coaching profile, which has no cycle billing.
+  test.each(CYCLE_BILLING_ROUTES.map((key) => [key]))(
+    '%s is refused for school, college and a coaching-profile center, open to a study center',
+    async (key) => {
+      for (const orgType of OTHER_ORGS) {
+        const res = await call(key, orgType);
+        expect({ orgType, status: res.status, error: res.body.error }).toEqual({
+          orgType,
+          status: 403,
+          error: GATE_MESSAGE,
+        });
+      }
+      const centre = await call(key, 'study_center');
+      expect(centre.body.error).not.toBe(GATE_MESSAGE);
+    }
+  );
+
+  test('the gate lets a tuition-profile center through and refuses every other tenant shape', () => {
+    const run = (tenant) => {
+      const next = jest.fn();
+      requireCycleBilling({ tenant }, {}, next);
+      return next.mock.calls[0][0];
+    };
+    const centre = (profile) => ({
+      orgType: 'coaching_tuition_center',
+      settings: profile ? { centre: { profile } } : {},
+    });
+    expect(run(undefined)).toMatchObject({ status: 400 });
+    expect(run(centre('tuition'))).toBeUndefined();
+    expect(run({ orgType: 'study_center' })).toBeUndefined();
+    for (const tenant of [
+      centre('coaching'),
+      centre(),
+      { orgType: 'school' },
+      { orgType: 'college' },
+    ]) {
+      expect(run(tenant)).toMatchObject({ status: 403 });
+    }
+  });
 });
 
 describe('roll-call-only routes', () => {

@@ -35,7 +35,11 @@ function CoachingCentreSettings() {
   const save = useMutation({
     mutationFn: () =>
       api.patch('/tenant/settings', {
-        centre: { profile: current.profile, registrationNo: current.registrationNo ?? '' },
+        centre: {
+          profile: current.profile,
+          registrationNo: current.registrationNo ?? '',
+          alerts: { fee: current.alerts?.fee !== false },
+        },
       }),
     onSuccess: () => {
       setError('');
@@ -79,6 +83,20 @@ function CoachingCentreSettings() {
               onChange={(e) => change({ registrationNo: e.target.value })}
             />
             <p className="mt-1 text-xs text-muted-foreground">{t('centre.registrationNoHint')}</p>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                data-testid="centre-fee-reminders"
+                checked={current.alerts?.fee !== false}
+                onChange={(e) =>
+                  change({ alerts: { ...(current.alerts ?? {}), fee: e.target.checked } })
+                }
+              />
+              {t('centre.feeReminders')}
+            </label>
+            <p className="text-xs text-muted-foreground">{t('centre.feeRemindersHint')}</p>
           </div>
           <div>
             <Button disabled={save.isPending || settings.isLoading} onClick={() => save.mutate()}>

@@ -20,6 +20,7 @@ import { startSalarySlipWorker } from './workers/salarySlip.worker.js';
 import { startRequestLogWorker } from './workers/requestLog.worker.js';
 import { startBulkEmailWorker } from './workers/bulkEmail.worker.js';
 import { startVisitAutoCloseWorker } from './workers/visitAutoClose.worker.js';
+import { startFeeReminderWorker } from './workers/feeReminder.worker.js';
 
 async function main() {
   if (env.SENTRY_DSN) {
@@ -45,6 +46,7 @@ async function main() {
   startRequestLogWorker();
   startBulkEmailWorker();
   startVisitAutoCloseWorker();
+  startFeeReminderWorker();
 
   app.listen(env.PORT, () => {
     logger.info({ port: env.PORT }, 'API server started');

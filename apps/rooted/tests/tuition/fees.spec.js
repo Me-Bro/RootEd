@@ -1,0 +1,31 @@
+import { test, expect } from '@playwright/test';
+import { TUITION_AUTH_STATES } from '../fixtures/auth.js';
+
+// TICKET-012 phase 2 (AC4 in the UI): a tuition-profile centre can make a monthly fee and
+// sees a learner's plan with its ledger; the exit-refund action is a coaching-profile feature.
+// Seeded: "Plan Learner" (admission TUITION-PLAN-1) has been on "Monthly tuition" for 10 days.
+
+test.use({ storageState: TUITION_AUTH_STATES.owner });
+
+test('a monthly fee structure can be created', async ({ page }) => {
+  await page.goto('/fee/structures');
+  await page.getByRole('button', { name: 'New Fee Structure' }).click();
+  const dialog = page.getByRole('dialog');
+  const name = `Monthly ${Date.now()}`;
+  await dialog.getByLabel('Name').fill(name);
+  await dialog.getByLabel('Academic year').selectOption({ index: 1 });
+  await dialog.locator('#structure-cycle').selectOption('monthly');
+  await dialog.getByLabel('Label').first().fill('Monthly fee');
+  await dialog.getByLabel('Amount').first().fill('1500');
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(dialog).not.toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+});
+
+test("a learner's page shows the monthly plan and no exit-refund action", async ({ page }) => {
+  await page.goto('/academic/students');
+  await page.getByText('Plan Learner', { exact: true }).first().click();
+  await expect(page.getByText('Monthly tuition').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('plan-state')).toBeVisible();
+  await expect(page.getByTestId('exit-refund-open')).toHaveCount(0);
+});

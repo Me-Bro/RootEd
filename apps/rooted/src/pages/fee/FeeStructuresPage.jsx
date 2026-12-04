@@ -18,6 +18,7 @@ import { PageHeader } from '../../components/ui/PageHeader.jsx';
 import { useClassSections } from '../../hooks/useClassSections.js';
 import { formatCurrency } from '../../utils/intl.js';
 import { hasSeats } from '@rooted/shared/utils';
+import { useCentreProfile } from '../../hooks/useCentreProfile.js';
 import { useAuth } from '../../contexts/useAuth.js';
 
 const selectCls =
@@ -84,8 +85,12 @@ function NewStructureModal({ open, onOpenChange }) {
   // A study center bills a learner every month or week from their own start date (or
   // charges a one-off fee): set per learner, no installments.
   const seats = hasSeats(user?.orgType);
-  // Monthly is the usual plan, so it is the default; '' means a one-off fee.
-  const [cycle, setCycle] = useState('monthly');
+  // A tuition-profile center bills by cycle too (a coaching one sells a course fee instead).
+  const { has } = useCentreProfile();
+  const cycleOk = seats || has('cycleBilling');
+  // Monthly is the usual study-center plan, so it is the default there; '' means a one-off
+  // fee, the usual tuition choice.
+  const [cycle, setCycle] = useState(seats ? 'monthly' : '');
 
   const { data: years = [] } = useQuery({
     queryKey: ['academic-years'],
@@ -113,7 +118,7 @@ function NewStructureModal({ open, onOpenChange }) {
           name,
           academicYearId: effectiveYearId,
           dueDate: dueDate || undefined,
-          ...(seats && cycle ? { cycle } : {}),
+          ...(cycleOk && cycle ? { cycle } : {}),
           components: components.map((c) => ({
             label: c.label,
             amount: Number(c.amount),
@@ -127,7 +132,7 @@ function NewStructureModal({ open, onOpenChange }) {
       setName('');
       setYearId('');
       setDueDate('');
-      setCycle('monthly');
+      setCycle(seats ? 'monthly' : '');
       setComponents([{ label: '', amount: '', isOptional: false }]);
       setError('');
     },
@@ -172,7 +177,7 @@ function NewStructureModal({ open, onOpenChange }) {
               </select>
             </div>
           )}
-          {seats && (
+          {cycleOk && (
             <div className="flex flex-col gap-1.5">
               <label className="text-sm font-medium" htmlFor="structure-cycle">
                 {t('studyCenter.plan.cycleLabel')}
@@ -190,7 +195,7 @@ function NewStructureModal({ open, onOpenChange }) {
               <p className="text-xs text-muted-foreground">{t('studyCenter.plan.cycleHint')}</p>
             </div>
           )}
-          {!(seats && cycle) && (
+          {!(cycleOk && cycle) && (
             <Input
               label={t('fee.structures.dueDateOptional')}
               type="date"
@@ -230,6 +235,13 @@ function EditStructureModal({ open, onOpenChange, structure }) {
     (structure.components || []).map((c) => ({ ...c, amount: String(c.amount) }))
   );
   const [error, setError] = useState('');
+  // Coaching profile: the server refuses a price change once the fee is assigned (409).
+  // The owner may go ahead with a reason; anyone else is pointed at a new structure.
+  const [frozen, setFrozen] = useState(false);
+  const [overrideReason, setOverrideReason] = useState('');
+  const { user } = useAuth();
+  const isOwner = (user?.permissions ?? []).includes('tenant:admin');
+  const [override, setOverride] = useState(false);
 
   function addComponent() {
     setComponents((prev) => [...prev, { label: '', amount: '', isOptional: false }]);
@@ -247,6 +259,7 @@ function EditStructureModal({ open, onOpenChange, structure }) {
     mutationFn: () =>
       api
         .patch(`/fee/structures/${structure._id}`, {
+          ...(override ? { override: true, overrideReason } : {}),
           name,
           dueDate: dueDate || undefined,
           components: components.map((c) => ({
@@ -261,7 +274,10 @@ function EditStructureModal({ open, onOpenChange, structure }) {
       onOpenChange(false);
       setError('');
     },
-    onError: (err) => setError(err.response?.data?.error || t('fee.structures.updateFailed')),
+    onError: (err) => {
+      setFrozen(err.response?.status === 409 && err.response?.data?.code === 'PRICE_FROZEN');
+      setError(err.response?.data?.error || t('fee.structures.updateFailed'));
+    },
   });
 
   return (
@@ -298,13 +314,37 @@ function EditStructureModal({ open, onOpenChange, structure }) {
             onUpdate={updateComponent}
           />
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && (
+            <p role="alert" className="text-sm text-destructive" data-testid="structure-error">
+              {error}
+            </p>
+          )}
+          {frozen && !isOwner && (
+            <p className="text-sm text-muted-foreground">{t('fee.structures.frozenNotOwner')}</p>
+          )}
+          {frozen && isOwner && (
+            <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+              <Input
+                label={t('fee.structures.overrideReason')}
+                value={overrideReason}
+                onChange={(e) => {
+                  setOverrideReason(e.target.value);
+                  setOverride(true);
+                }}
+              />
+              <p className="text-xs text-muted-foreground">{t('fee.structures.overrideHint')}</p>
+            </div>
+          )}
         </form>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" form="edit-structure" disabled={mutation.isPending}>
+          <Button
+            type="submit"
+            form="edit-structure"
+            disabled={mutation.isPending || (frozen && isOwner && !overrideReason.trim())}
+          >
             {mutation.isPending ? t('common.saving') : t('fee.structures.saveChanges')}
           </Button>
         </DialogFooter>
@@ -629,7 +669,7 @@ export default function FeeStructuresPage() {
                 <StructureSummary summaryQuery={summaryQueries[i]} />
               </CardContent>
               <CardFooter className="flex flex-wrap gap-2">
-                {!hasSeats(user?.orgType) && (
+                {!hasSeats(user?.orgType) && !s.cycle && (
                   <Button size="sm" variant="outline" onClick={() => setAssignFor(s)}>
                     {t('fee.structures.assignToSectionTitle')}
                   </Button>

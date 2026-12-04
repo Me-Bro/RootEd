@@ -19,6 +19,8 @@ export function resolveCentreSettings(tenant) {
     ...(hasCoachingOrg(tenant?.orgType) && {
       profile: resolveCentreProfile(tenant),
       registrationNo: saved.registrationNo,
+      // Absent until saved: every switch is on by default (wantsFeeReminders reads it).
+      alerts: saved.alerts,
     }),
   };
 }
