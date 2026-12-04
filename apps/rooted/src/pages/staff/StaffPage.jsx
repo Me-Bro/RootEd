@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { createStaffMemberSchema } from '@rooted/shared/schemas';
 import api from '../../lib/api.js';
+import { formResolver, applyServerErrors } from '../../lib/formValidation.js';
 import { useAuth } from '../../contexts/useAuth.js';
 import { Button } from '../../components/ui/Button.jsx';
 import { Input } from '../../components/ui/Input.jsx';
@@ -17,6 +19,28 @@ import {
 import { PageHeader } from '../../components/ui/PageHeader.jsx';
 import DepartmentSection from '../../components/staff/DepartmentSection.jsx';
 import OnLeaveStrip from '../../components/staff/OnLeaveStrip.jsx';
+
+// Which step each field lives on. Drives "Next" (check only this step), the red dot on a
+// step with a problem, and where to jump when the server rejects a field.
+const STEP_FIELDS = [
+  [
+    'email',
+    'firstName',
+    'lastName',
+    'roleId',
+    'employeeId',
+    'designation',
+    'department',
+    'joiningDate',
+  ],
+  ['phone', 'address', 'dateOfBirth', 'gender'],
+  [],
+];
+const STEP_OF_FIELD = Object.fromEntries(
+  STEP_FIELDS.flatMap((fields, step) => fields.map((f) => [f, step]))
+);
+// roleId is not in the shared schema; `passthrough` keeps it in the submitted values.
+const staffFormSchema = createStaffMemberSchema.passthrough();
 
 function AddStaffModal({ open, onOpenChange, onAdded }) {
   const { t } = useTranslation();
@@ -37,7 +61,19 @@ function AddStaffModal({ open, onOpenChange, onAdded }) {
   const [step, setStep] = useState(0);
   const [error, setError] = useState('');
 
-  const { register, handleSubmit, getValues, setValue, control } = useForm({
+  const {
+    register,
+    handleSubmit,
+    getValues,
+    setValue,
+    control,
+    trigger,
+    setError: setFieldError,
+    formState: { errors },
+  } = useForm({
+    resolver: formResolver(staffFormSchema, t),
+    // Check a field when the user leaves it, then live as they fix it.
+    mode: 'onTouched',
     defaultValues: {
       email: '',
       firstName: '',
@@ -76,8 +112,37 @@ function AddStaffModal({ open, onOpenChange, onAdded }) {
       setStep(0);
       setError('');
     },
-    onError: (err) => setError(err.response?.data?.error || t('staff.directory.addFailed')),
+    onError: (err) => {
+      // The server's field errors go on the fields; its own message is the fallback.
+      const { step: errStep, general } = applyServerErrors(err, setFieldError, {
+        stepOfField: STEP_OF_FIELD,
+        aliases: { roleIds: 'roleId' },
+        fallback: t('staff.directory.addFailed'),
+      });
+      setError(general);
+      if (errStep >= 0) setStep(errStep);
+    },
   });
+
+  const stepHasError = (i) => STEP_FIELDS[i].some((f) => errors[f]);
+
+  // Submit was blocked by the browser-side check: go to the earliest step with a problem.
+  function onInvalid(errs) {
+    const bad = Object.keys(errs)
+      .map((f) => STEP_OF_FIELD[f])
+      .filter((s) => s !== undefined);
+    if (bad.length) setStep(Math.min(...bad));
+    setError('');
+  }
+
+  async function goNext() {
+    // Only this step's fields: a later step's blank fields must not block moving on.
+    const ok = await trigger(STEP_FIELDS[step], { shouldFocus: true });
+    if (ok) {
+      setError('');
+      setStep((s) => Math.min(s + 1, STEPS.length - 1));
+    }
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -95,29 +160,36 @@ function AddStaffModal({ open, onOpenChange, onAdded }) {
                     : i < step
                       ? 'bg-muted text-foreground'
                       : 'bg-muted text-muted-foreground',
+                  stepHasError(i) && i !== step ? 'ring-2 ring-destructive' : '',
                 ].join(' ')}
               >
                 {s}
+                {stepHasError(i) && (
+                  <span className="sr-only"> — {t('common.validation.fixErrors')}</span>
+                )}
               </span>
             ))}
           </div>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit((data) => mutation.mutate(data))}>
+        <form onSubmit={handleSubmit((data) => mutation.mutate(data), onInvalid)}>
           {step === 0 && (
             <div className="flex flex-col gap-4">
               <Input
                 label={t('staff.directory.email')}
                 type="email"
-                {...register('email', { required: true })}
+                error={errors.email?.message}
+                {...register('email')}
               />
               <Input
                 label={t('staff.directory.firstName')}
-                {...register('firstName', { required: true })}
+                error={errors.firstName?.message}
+                {...register('firstName')}
               />
               <Input
                 label={t('staff.directory.lastName')}
-                {...register('lastName', { required: true })}
+                error={errors.lastName?.message}
+                {...register('lastName')}
               />
               {canAssignRole && (
                 <div className="flex flex-col gap-1.5">
@@ -138,14 +210,31 @@ function AddStaffModal({ open, onOpenChange, onAdded }) {
                   </p>
                 </div>
               )}
-              <Input label={t('staff.directory.employeeId')} {...register('employeeId')} />
-              <Input label={t('staff.directory.designation')} {...register('designation')} />
-              <Input label={t('staff.directory.department')} {...register('department')} />
+              <Input
+                label={t('staff.directory.employeeId')}
+                error={errors.employeeId?.message}
+                {...register('employeeId')}
+              />
+              <Input
+                label={t('staff.directory.designation')}
+                error={errors.designation?.message}
+                {...register('designation')}
+              />
+              <Input
+                label={t('staff.directory.department')}
+                error={errors.department?.message}
+                {...register('department')}
+              />
               <Controller
                 name="joiningDate"
                 control={control}
                 render={({ field }) => (
-                  <Input label={t('staff.directory.joiningDate')} type="date" {...field} />
+                  <Input
+                    label={t('staff.directory.joiningDate')}
+                    type="date"
+                    error={errors.joiningDate?.message}
+                    {...field}
+                  />
                 )}
               />
             </div>
@@ -153,13 +242,26 @@ function AddStaffModal({ open, onOpenChange, onAdded }) {
 
           {step === 1 && (
             <div className="flex flex-col gap-4">
-              <Input label={t('staff.directory.phone')} {...register('phone')} />
-              <Input label={t('staff.directory.address')} {...register('address')} />
+              <Input
+                label={t('staff.directory.phone')}
+                error={errors.phone?.message}
+                {...register('phone')}
+              />
+              <Input
+                label={t('staff.directory.address')}
+                error={errors.address?.message}
+                {...register('address')}
+              />
               <Controller
                 name="dateOfBirth"
                 control={control}
                 render={({ field }) => (
-                  <Input label={t('staff.directory.dateOfBirth')} type="date" {...field} />
+                  <Input
+                    label={t('staff.directory.dateOfBirth')}
+                    type="date"
+                    error={errors.dateOfBirth?.message}
+                    {...field}
+                  />
                 )}
               />
               <div className="flex flex-col gap-1.5">
@@ -218,7 +320,7 @@ function AddStaffModal({ open, onOpenChange, onAdded }) {
                   // that default action explicitly rather than relying on
                   // type="button" alone.
                   e.preventDefault();
-                  setStep((s) => s + 1);
+                  goNext();
                 }}
               >
                 {t('staff.directory.next')}

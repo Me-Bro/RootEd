@@ -131,6 +131,14 @@
     "resetRequested": "If that email exists, a reset link has been sent."
   },
   "common": {
+    "validation": {
+      "required": "This field is required",
+      "invalidEmail": "Enter a valid email address",
+      "invalidDate": "Enter a valid date",
+      "endBeforeStart": "End date must be on or after the start date",
+      "invalidValue": "This value is not valid",
+      "fixErrors": "Fix the highlighted fields to continue"
+    },
     "dateInvalid": "Enter a valid date as DD-MM-YYYY",
     "timeInvalid": "Enter a valid time, for example 08:30",
     "amPm": "AM or PM",
