@@ -71,6 +71,8 @@ const TUITION = [
   // Dated lectures, marked one by one: coaching and tuition only.
   '/academic/sessions',
   '/academic/tests',
+  // The enquiry funnel: coaching and tuition only (TICKET-012 phase 6).
+  '/leads',
   '/me/sessions',
   '/me/tests',
 ].sort();

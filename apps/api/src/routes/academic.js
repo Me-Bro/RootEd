@@ -66,7 +66,7 @@ import { Section } from '../models/Section.js';
 import { Subject } from '../models/Subject.js';
 import { env } from '../config/env.js';
 import { Student } from '../models/Student.js';
-import { allocateAdmissionNo, peekAdmissionNo } from '../services/counter.service.js';
+import { createStudentNumbered, peekAdmissionNo } from '../services/counter.service.js';
 import { Enrollment } from '../models/Enrollment.js';
 import { assignFeesToStudents } from '../services/fee.service.js';
 import {
@@ -664,21 +664,6 @@ async function syncBillingWithStatus({ tenant, studentId, to, actorId, ip }) {
       after: { on: today },
       ip,
     });
-  }
-}
-
-// Creates the student, drawing the next free admission number when `autoNumber`.
-async function createStudentNumbered(tenantId, fields, autoNumber) {
-  for (let attempt = 0; ; attempt++) {
-    if (autoNumber) fields.admissionNo = await allocateAdmissionNo(tenantId);
-    try {
-      return await Student.create({ tenantId, ...fields });
-    } catch (err) {
-      // Two desks taking the same number at once: the unique index decides and
-      // the loser draws the next one. A typed number is a real conflict.
-      const onAdmissionNo = err.code === 11000 && err.keyPattern?.admissionNo;
-      if (!(autoNumber && onAdmissionNo && attempt < 5)) throw err;
-    }
   }
 }
 

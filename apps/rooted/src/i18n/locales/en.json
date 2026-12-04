@@ -62,7 +62,120 @@
     "sessions": "Class sessions",
     "mySessions": "My lectures",
     "tests": "Tests",
-    "myTests": "My tests"
+    "myTests": "My tests",
+    "leads": "Enquiries"
+  },
+  "leads": {
+    "title": "Enquiries",
+    "description": "Every enquiry from first call to admission: follow up, book a class, admit.",
+    "new": "New enquiry",
+    "search": "Search by name or phone",
+    "empty": "No enquiries yet",
+    "emptyHint": "Add the first one when someone calls or walks in.",
+    "term": { "demo": "Demo", "trial": "Trial" },
+    "stage": {
+      "new": "New",
+      "contacted": "Contacted",
+      "demo_scheduled": "{{term}} scheduled",
+      "demo_done": "{{term}} done",
+      "admitted": "Admitted",
+      "lost": "Lost"
+    },
+    "source": {
+      "walk_in": "Walk-in",
+      "call": "Phone call",
+      "referral": "Referral",
+      "social": "Social media",
+      "other": "Other"
+    },
+    "fields": {
+      "name": "Name",
+      "phone": "Phone",
+      "parentName": "Parent name",
+      "source": "Source",
+      "interest": "Interested in",
+      "batch": "Batch",
+      "noBatch": "Not decided",
+      "nextFollowUp": "Next follow-up"
+    },
+    "add": {
+      "title": "New enquiry",
+      "submit": "Add enquiry",
+      "failed": "Could not save the enquiry. Try again.",
+      "duplicate": "This number already has an open enquiry: {{name}}.",
+      "openExisting": "Open it"
+    },
+    "followUps": {
+      "title": "Follow-ups due",
+      "empty": "No follow-ups due today.",
+      "today": "Today",
+      "overdue": "Overdue since {{date}}",
+      "cardTitle": "Enquiry follow-ups",
+      "cardOverdue": "{{count}} overdue",
+      "cardClear": "Nothing overdue",
+      "view": "Open enquiries"
+    },
+    "detail": {
+      "notes": "Call log",
+      "noNotes": "No notes yet.",
+      "addNote": "Add a note",
+      "notePlaceholder": "What was said on the call?",
+      "saveNote": "Save note",
+      "lostReason": "Lost because",
+      "openStudent": "Open the student",
+      "failed": "That did not work. Try again."
+    },
+    "actions": {
+      "contacted": "Mark contacted",
+      "demo": "Schedule {{term}} class",
+      "demoDone": "{{term}} done",
+      "admit": "Admit",
+      "lost": "Mark lost",
+      "reopen": "Reopen"
+    },
+    "demo": {
+      "title": "Schedule {{term}} class",
+      "submit": "Schedule {{term}}",
+      "failed": "Could not schedule the class. Check the batch, subject, teacher and time."
+    },
+    "lost": {
+      "title": "Mark enquiry lost",
+      "reason": "Reason",
+      "placeholder": "For example: fees too high, joined elsewhere",
+      "submit": "Mark lost"
+    },
+    "admit": {
+      "title": "Admit to a batch",
+      "firstName": "First name",
+      "lastName": "Last name",
+      "pickBatch": "Pick a batch",
+      "fee": "Fee",
+      "noFee": "No fee now",
+      "startDate": "Billing starts",
+      "submit": "Admit",
+      "success": "Admitted. Admission number {{no}}.",
+      "feeError": "The fee could not be assigned; add it from the student's page.",
+      "full": "That batch is full. Pick another batch or ask an administrator to raise the capacity.",
+      "failed": "Could not admit. Nothing was saved; try again."
+    },
+    "report": {
+      "link": "Funnel report",
+      "title": "Enquiry funnel",
+      "description": "How many enquiries reach each stage, and which sources and months convert.",
+      "none": "No enquiries to report on yet.",
+      "total": "Enquiries",
+      "admitted": "Admitted",
+      "lost": "Lost",
+      "conversion": "Conversion",
+      "byStage": "By stage",
+      "stage": "Stage",
+      "count": "Count",
+      "reached": "Reached this stage",
+      "bySource": "By source",
+      "byMonth": "By month",
+      "month": "Month",
+      "rate": "Admitted %"
+    }
   },
   "auth": {
     "login": "Login",

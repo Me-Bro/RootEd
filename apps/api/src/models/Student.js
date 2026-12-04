@@ -33,6 +33,9 @@ const studentSchema = new mongoose.Schema(
     // themselves (parentContacts[].phone is a guardian's). Not unique: families
     // share a phone. Cleared by account deletion and by the walk-in erase action.
     phone: { type: String, trim: true },
+    // The enquiry this learner was admitted from (coaching/tuition, services/lead.service.js).
+    // Unique per tenant, so admitting the same lead twice can never create two students.
+    leadId: { type: mongoose.Schema.Types.ObjectId, ref: 'Lead' },
     // A study-center visitor who buys a day pass is a Student too, so fees and
     // attendance need no second person model. Written only by the walk-in route;
     // legacy rows have no value, so readers filter with $ne, never equality.
@@ -120,6 +123,10 @@ studentSchema.index({ tenantId: 1, phone: 1 });
 studentSchema.index(
   { tenantId: 1, kind: 1, phone: 1 },
   { unique: true, partialFilterExpression: { kind: 'walk_in', phone: { $type: 'string' } } }
+);
+studentSchema.index(
+  { tenantId: 1, leadId: 1 },
+  { unique: true, partialFilterExpression: { leadId: { $type: 'objectId' } } }
 );
 // partialFilterExpression, not sparse. A *compound* sparse index still indexes
 // documents where any indexed field is present — tenantId always is — so

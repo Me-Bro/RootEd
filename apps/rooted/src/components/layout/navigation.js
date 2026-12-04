@@ -188,6 +188,14 @@ export function getNavGroups(t, orgType) {
           permission: 'attendance:read',
           coachingOnly: true,
         },
+        // Coaching and tuition centers: the enquiry funnel (enquiry, follow-up, demo, admission).
+        {
+          to: '/leads',
+          label: t('nav.leads'),
+          icon: UserPlus,
+          permission: 'leads:read',
+          coachingOnly: true,
+        },
         {
           to: '/academic/attendance',
           label: t('nav.attendance'),

@@ -34,6 +34,7 @@ export { InventoryItem } from './InventoryItem.js';
 export { Invite } from './Invite.js';
 export { LeaveBalance } from './LeaveBalance.js';
 export { LeaveRequest } from './LeaveRequest.js';
+export { Lead } from './Lead.js';
 export { LeaveType } from './LeaveType.js';
 export { MigrationLog } from './MigrationLog.js';
 export { Notification } from './Notification.js';

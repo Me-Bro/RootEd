@@ -53,6 +53,7 @@ const { default: visitsRouter } = await import('../routes/visits.js');
 const { default: studentHistoryRouter } = await import('../routes/studentHistory.js');
 const { default: sessionsRouter } = await import('../routes/sessions.js');
 const { default: testsRouter } = await import('../routes/tests.js');
+const { default: leadsRouter } = await import('../routes/leads.js');
 const { default: feeRouter } = await import('../routes/fee.js');
 const { default: expenseRouter } = await import('../routes/expense.js');
 const { requireSeatsOrg, rejectSeatsOrg } = await import('../middleware/requireSeatsOrg.js');
@@ -74,6 +75,8 @@ const MOUNTS = [
   ['/academic', seatsRouter],
   ['/academic', visitsRouter],
   ['/academic', studentHistoryRouter],
+  // Its own prefix, as in app.js: every route carries the gate itself.
+  ['/leads', leadsRouter],
   ['/expense', expenseRouter],
   ['/fee', feeRouter],
 ];
@@ -98,7 +101,10 @@ function discover(router, prefix) {
     if (handles.includes(requireCycleBilling)) gates.push('cycle');
     if (handles.includes(requireCoachingOrg)) gates.push('coaching');
     for (const method of Object.keys(layer.route.methods)) {
-      found.push({ key: `${method.toUpperCase()} ${prefix}${layer.route.path}`, gates });
+      found.push({
+        key: `${method.toUpperCase()} ${prefix}${layer.route.path === '/' ? '' : layer.route.path}`,
+        gates,
+      });
     }
   }
   return found;
@@ -158,8 +164,20 @@ const CYCLE_BILLING_ROUTES = [
 ];
 const ROLL_CALL_ONLY_ROUTES = ['POST /academic/attendance'];
 // Coaching and tuition centers only (requireCoachingOrg): sessions and per-lecture attendance
-// (phase 3), the exit refund (phase 2) and the test series (phase 4). Sorted below.
+// (phase 3), the exit refund (phase 2), the test series (phase 4) and the enquiry funnel
+// (phase 6, /leads). Sorted below.
 const COACHING_ONLY_ROUTES = [
+  'GET /leads',
+  'GET /leads/:id',
+  'GET /leads/followups',
+  'GET /leads/report',
+  'PATCH /leads/:id',
+  'POST /leads',
+  'POST /leads/:id/admit',
+  'POST /leads/:id/demo',
+  'POST /leads/:id/erase-contact',
+  'POST /leads/:id/notes',
+  'POST /leads/:id/stage',
   'GET /academic/tests',
   'GET /academic/tests/:id',
   'GET /academic/tests/:id/leaderboard',
@@ -297,6 +315,7 @@ describe('which routes carry a gate', () => {
   test.each([
     ['sessions', sessionsRouter],
     ['tests', testsRouter],
+    ['leads', leadsRouter],
   ])(
     'every route of the %s router carries the gate on the route itself, so a new route cannot miss it',
     (_n, router) => {

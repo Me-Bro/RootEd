@@ -16,6 +16,7 @@ import { Button } from '../../components/ui/Button.jsx';
 import AttentionStrip from '../../components/dashboard/AttentionStrip.jsx';
 import SetupChecklist from '../../components/dashboard/SetupChecklist.jsx';
 import StudySeatCard from '../../components/dashboard/StudySeatCard.jsx';
+import LeadFollowUpCard from '../../components/dashboard/LeadFollowUpCard.jsx';
 import KpiCard from '../../components/dashboard/KpiCard.jsx';
 import MyClassesList from '../../components/academic/MyClassesList.jsx';
 import TrendChart from '../../components/dashboard/TrendChart.jsx';
@@ -711,6 +712,7 @@ export default function DashboardPage() {
         description={isSuperAdmin ? t('dashboard.systemOverview') : t('dashboard.overview')}
       />
       <RegistrationNo />
+      {!isSuperAdmin && !isStudentView && <LeadFollowUpCard />}
       {isSuperAdmin ? (
         <SuperAdminDashboard />
       ) : isStudentView ? (

@@ -17,3 +17,4 @@ export * from './student.schema.js';
 export * from './reportCard.schema.js';
 export * from './expense.schema.js';
 export * from './testSeries.schema.js';
+export * from './lead.schema.js';

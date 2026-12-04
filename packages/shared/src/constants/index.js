@@ -235,6 +235,10 @@ export const PERMISSIONS = [
   // Decides a student's final completion of a batch. Held by tenant_admin only,
   // and deliberately not derivable from ':write' — see DEFAULT_ROLE_TEMPLATES.
   'training:complete',
+  // The enquiry funnel of a coaching or tuition center (routes/leads.js). Write is
+  // tenant_admin's; the principal template keeps the read by the ':write' rule.
+  'leads:read',
+  'leads:write',
   // Self-scoped reads. Prefixed 'self:' rather than suffixed ':self' on
   // purpose: 'grades:read:self' sorts next to 'grades:read' and invites a
   // startsWith() that silently over-grants, whereas 'self:grades:read' cannot

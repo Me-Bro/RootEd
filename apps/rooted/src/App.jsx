@@ -55,6 +55,8 @@ import StudentDetailPage from './pages/academic/StudentDetailPage.jsx';
 import AttendancePage from './pages/academic/AttendancePage.jsx';
 import SessionsPage from './pages/academic/SessionsPage.jsx';
 import TestsPage from './pages/academic/TestsPage.jsx';
+import LeadsPage from './pages/academic/LeadsPage.jsx';
+import LeadReportPage from './pages/academic/LeadReportPage.jsx';
 import TestDetailPage from './pages/academic/TestDetailPage.jsx';
 import MarkSessionPage from './pages/academic/MarkSessionPage.jsx';
 import MySessionsPage from './pages/me/MySessionsPage.jsx';
@@ -365,6 +367,22 @@ function AppRoutes() {
             element={
               <RequirePermission permission="attendance:read">
                 <SessionsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/leads"
+            element={
+              <RequirePermission permission="leads:read">
+                <LeadsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/leads/report"
+            element={
+              <RequirePermission permission="leads:read">
+                <LeadReportPage />
               </RequirePermission>
             }
           />

@@ -41,6 +41,7 @@ import { ReportCardBatch } from '../models/ReportCardBatch.js';
 import { Timetable } from '../models/Timetable.js';
 import { ClassSession } from '../models/ClassSession.js';
 import { Test } from '../models/Test.js';
+import { Lead } from '../models/Lead.js';
 import { TestResult } from '../models/TestResult.js';
 import { generateSessions } from '../services/classSession.service.js';
 import { periodNumberForStart } from '../utils/timeOverlap.js';
@@ -166,6 +167,7 @@ async function run() {
   await AttendanceRecord.syncIndexes();
   await ClassSession.syncIndexes();
   await Test.syncIndexes();
+  await Lead.syncIndexes();
   await TestResult.syncIndexes();
   await Grade.syncIndexes();
   await Timetable.syncIndexes();
@@ -3332,6 +3334,121 @@ async function run() {
       centreTests = { unit, learnerEmail: users.tuitionLearner.email };
     }
 
+    // Enquiry funnel (TICKET-012 phase 6). Coaching: six leads across the stages with follow-ups
+    // today and overdue (one is lost, one has a demo class booked tomorrow). Tuition: three.
+    // Upserts keyed on the phone, so a re-seed adds nothing; stage and notes are set on insert.
+    const leadDefs =
+      spec.key === 'coaching'
+        ? [
+            {
+              name: 'Aarav Mehta',
+              phone: '9000010001',
+              stage: 'new',
+              followUp: 0,
+              batch: 'JEE 2027',
+            },
+            {
+              name: 'Diya Nair',
+              phone: '9000010002',
+              stage: 'contacted',
+              followUp: -3,
+              batch: 'NEET 2027',
+            },
+            {
+              name: 'Kabir Singh',
+              phone: '9000010003',
+              stage: 'demo_scheduled',
+              followUp: 0,
+              batch: 'JEE 2027',
+              demo: true,
+            },
+            {
+              name: 'Ishita Rao',
+              phone: '9000010004',
+              stage: 'demo_done',
+              followUp: -1,
+              batch: 'JEE 2027',
+            },
+            {
+              name: 'Rohan Das',
+              phone: '9000010005',
+              stage: 'lost',
+              lostReason: 'Fees too high',
+              lostFromStage: 'contacted',
+            },
+            { name: 'Sneha Pillai', phone: '9000010006', stage: 'new', followUp: 2 },
+          ]
+        : spec.key === 'tuition'
+          ? [
+              { name: 'Meher Kapoor', phone: '9000020001', stage: 'new', followUp: 0 },
+              { name: 'Vihaan Joshi', phone: '9000020002', stage: 'contacted', followUp: -2 },
+              {
+                name: 'Anaya Bose',
+                phone: '9000020003',
+                stage: 'lost',
+                lostReason: 'Joined another tuition',
+                lostFromStage: 'new',
+              },
+            ]
+          : [];
+    let centreLeads;
+    if (leadDefs.length) {
+      centreLeads = {};
+      for (const def of leadDefs) {
+        const open = def.stage !== 'lost';
+        let demoSessionId;
+        if (def.demo) {
+          const demo = await ClassSession.findOneAndUpdate(
+            {
+              tenantId: centreId,
+              sectionId: batches[def.batch].sectionId,
+              subjectId: centreSubjects.Physics._id,
+              date: seedDay(1),
+              startTime: '17:30',
+            },
+            {
+              $setOnInsert: {
+                endTime: '18:30',
+                teacherId: users.coachingTeacher._id,
+                kind: 'demo',
+                status: 'scheduled',
+                topic: 'Free demo class',
+                createdBy: users.coachingOwner._id,
+              },
+            },
+            { upsert: true, new: true, ...BYPASS_SC }
+          ).lean();
+          demoSessionId = demo._id;
+        }
+        const lead = await Lead.findOneAndUpdate(
+          { tenantId: centreId, phone: def.phone },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              name: def.name,
+              phone: def.phone,
+              parentName: `Parent of ${def.name.split(' ')[0]}`,
+              source: 'call',
+              interest: def.batch ?? 'General enquiry',
+              stage: def.stage,
+              isOpen: open,
+              ...(def.batch && { batchId: batches[def.batch].classId }),
+              ...(def.followUp !== undefined && { nextFollowUpAt: seedDay(def.followUp) }),
+              ...(def.lostReason && {
+                lostReason: def.lostReason,
+                lostFromStage: def.lostFromStage,
+              }),
+              ...(demoSessionId && { demoSessionId }),
+              notes: [{ text: 'Seeded enquiry', kind: 'system', at: new Date() }],
+              createdBy: users[spec.key === 'coaching' ? 'coachingOwner' : 'tuitionOwner']._id,
+            },
+          },
+          { upsert: true, new: true, ...BYPASS_SC }
+        ).lean();
+        centreLeads[def.name] = { _id: String(lead._id), phone: def.phone, stage: def.stage };
+      }
+    }
+
     centreTenants[spec.key] = {
       _id: String(centreId),
       subdomain: spec.key,
@@ -3346,6 +3463,7 @@ async function run() {
       ...(centreSessions && { sessions: centreSessions }),
       ...(centreTests && { tests: centreTests }),
       ...(centreAlerts && { alerts: centreAlerts }),
+      ...(centreLeads && { leads: centreLeads }),
     };
   }
 
