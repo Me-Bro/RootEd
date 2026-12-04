@@ -70,7 +70,9 @@ const TUITION = [
   '/tenant/centre',
   // Dated lectures, marked one by one: coaching and tuition only.
   '/academic/sessions',
+  '/academic/tests',
   '/me/sessions',
+  '/me/tests',
 ].sort();
 
 const STUDY_CENTER = [
@@ -159,6 +161,16 @@ test('class sessions are shown to coaching and tuition centres and to no other o
   const self = { permissions: ['self:attendance:read'] };
   assert.ok(hrefs({ ...self, orgType: 'coaching_tuition_center' }).includes('/me/sessions'));
   assert.ok(!hrefs({ ...self, orgType: 'school' }).includes('/me/sessions'));
+});
+
+test('the test series is shown to coaching and tuition centres and to no other org', () => {
+  for (const orgType of ['school', 'college', 'study_center']) {
+    assert.ok(!hrefs(admin(orgType)).includes('/academic/tests'), orgType);
+  }
+  assert.ok(hrefs(admin('coaching_tuition_center')).includes('/academic/tests'));
+  const self = { permissions: ['self:grades:read'] };
+  assert.ok(hrefs({ ...self, orgType: 'coaching_tuition_center' }).includes('/me/tests'));
+  assert.ok(!hrefs({ ...self, orgType: 'school' }).includes('/me/tests'));
 });
 
 test('a study center owner sees exactly the study-center sidebar', () => {

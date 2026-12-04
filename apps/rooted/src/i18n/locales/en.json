@@ -60,7 +60,9 @@
     "pendingFees": "Pending fees",
     "finance": "Finance",
     "sessions": "Class sessions",
-    "mySessions": "My lectures"
+    "mySessions": "My lectures",
+    "tests": "Tests",
+    "myTests": "My tests"
   },
   "auth": {
     "login": "Login",
@@ -1297,6 +1299,67 @@
         "noAttended": "No attended lectures yet."
       },
       "markAction": "Mark attendance"
+    },
+    "tests": {
+      "title": "Tests",
+      "description": "Test series for every batch: enter marks, publish results, see who is ahead.",
+      "new": "New test",
+      "newTitle": "New test",
+      "batch": "Batch",
+      "pickBatch": "Pick a batch",
+      "name": "Test name",
+      "date": "Date",
+      "sectionsLegend": "Sections",
+      "sectionName": "Section",
+      "maxMarks": "Out of",
+      "addSection": "Add section",
+      "removeSection": "Remove",
+      "negativeMarking": "Negative marking",
+      "perCorrect": "Marks per correct",
+      "perWrong": "Marks lost per wrong",
+      "negativeHint": "Marks are stored as entered. In the grid you can type correct/wrong counts such as 20/3 and the marks are worked out for you.",
+      "create": "Create test",
+      "saveFailed": "Could not save. Try again.",
+      "empty": "No tests yet",
+      "emptyHint": "Create a test, then enter marks for the batch.",
+      "entered": "{{n}} entered",
+      "back": "Back to tests",
+      "learner": "Learner",
+      "absent": "Absent",
+      "absentFor": "Mark {{name}} absent",
+      "total": "Total",
+      "remark": "Remark",
+      "rank": "Rank",
+      "percentile": "Percentile",
+      "weakest": "Weakest section",
+      "gridHint": "Type marks or paste a block from a spreadsheet. Enter moves down a row. Tick Absent for anyone who missed the test: absent is not a zero.",
+      "countsHint": "Counts also work: type correct/wrong (for example 20/3) to get {{correct}} per correct and -{{wrong}} per wrong.",
+      "saveMarks": "Save marks",
+      "saved": "Saved marks for {{n}} learners.",
+      "badCell": "Check the marks for {{name}} ({{count}} cell not a number).",
+      "nothingToSave": "Enter some marks first.",
+      "noLearners": "No learners in this batch yet.",
+      "summaryTitle": "Batch summary",
+      "averageTotal": "Average total {{avg}} / {{max}}",
+      "absentList": "Absent: {{names}}",
+      "leaderboardTitle": "Leaderboard",
+      "publish": "Publish results",
+      "unpublish": "Unpublish",
+      "publishConfirm": "Publish this test? Learners will see their own marks.",
+      "unpublishConfirm": "Unpublish this test? Learners will stop seeing it and marks become editable.",
+      "status": {
+        "draft": "Draft",
+        "published": "Published"
+      },
+      "mine": {
+        "title": "My tests",
+        "empty": "No test results yet.",
+        "trend": "Score trend",
+        "absent": "Absent",
+        "rank": "Rank {{rank}} of {{of}}",
+        "percentile": "Ahead of {{value}}% of the batch",
+        "weakest": "Weakest section: {{name}}"
+      }
     }
   },
   "staff": {

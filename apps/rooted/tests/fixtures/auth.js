@@ -79,9 +79,11 @@ export const STUDY_USERS = {
 export const COACHING_USERS = {
   owner: { email: 'owner@coaching.local', password: 'TestPass123!' },
   teacher: { email: 'teacher@coaching.local', password: 'TestPass123!' },
+  learner: { email: 'learner1@coaching.local', password: 'TestPass123!' },
 };
 export const TUITION_USERS = {
   owner: { email: 'owner@tuition.local', password: 'TestPass123!' },
+  learner: { email: 'learner1@tuition.local', password: 'TestPass123!' },
 };
 export const COACHING_NEW_USERS = {
   owner: { email: 'owner@coachingnew.local', password: 'TestPass123!' },

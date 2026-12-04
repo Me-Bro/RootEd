@@ -52,6 +52,7 @@ const { default: seatsRouter } = await import('../routes/seats.js');
 const { default: visitsRouter } = await import('../routes/visits.js');
 const { default: studentHistoryRouter } = await import('../routes/studentHistory.js');
 const { default: sessionsRouter } = await import('../routes/sessions.js');
+const { default: testsRouter } = await import('../routes/tests.js');
 const { default: feeRouter } = await import('../routes/fee.js');
 const { default: expenseRouter } = await import('../routes/expense.js');
 const { requireSeatsOrg, rejectSeatsOrg } = await import('../middleware/requireSeatsOrg.js');
@@ -64,6 +65,8 @@ const { errorHandler } = await import('../middleware/errorHandler.js');
 const MOUNTS = [
   ['/me', meRouter],
   ['/academic', academicRouter],
+  // Right after the academic router, as in app.js: gated per route, never at router level.
+  ['/academic', testsRouter],
   // Before the study-center routers, as in app.js: their router-level gate answers any path
   // that reaches them.
   ['/academic', sessionsRouter],
@@ -155,8 +158,19 @@ const CYCLE_BILLING_ROUTES = [
 ];
 const ROLL_CALL_ONLY_ROUTES = ['POST /academic/attendance'];
 // Coaching and tuition centers only (requireCoachingOrg): sessions and per-lecture attendance
-// (phase 3), and the exit refund (phase 2).
+// (phase 3), the exit refund (phase 2) and the test series (phase 4). Sorted below.
 const COACHING_ONLY_ROUTES = [
+  'GET /academic/tests',
+  'GET /academic/tests/:id',
+  'GET /academic/tests/:id/leaderboard',
+  'GET /academic/tests/:id/results',
+  'GET /academic/tests/:id/summary',
+  'GET /me/tests',
+  'PATCH /academic/tests/:id',
+  'POST /academic/tests',
+  'POST /academic/tests/:id/publish',
+  'POST /academic/tests/:id/unpublish',
+  'PUT /academic/tests/:id/results',
   'GET /academic/attendance/missed',
   'GET /academic/sessions',
   'GET /academic/sessions/:id',
@@ -168,7 +182,7 @@ const COACHING_ONLY_ROUTES = [
   'POST /academic/sessions/:id/attendance',
   'POST /academic/sessions/generate',
   'POST /fee/students/:studentId/exit-refund',
-];
+].sort();
 const NON_COACHING_ORGS = ['school', 'college', 'study_center'];
 
 const tenants = {};
@@ -280,16 +294,24 @@ describe('which routes carry a gate', () => {
     expect(gatedKeys('coaching')).toEqual(COACHING_ONLY_ROUTES);
   });
 
-  test('every route of the sessions router carries the gate, so a new route cannot miss it', () => {
-    const routes = sessionsRouter.stack.filter((l) => l.route);
-    expect(routes.length).toBeGreaterThan(0);
-    for (const layer of routes) {
-      expect({
-        path: layer.route.path,
-        gated: layer.route.stack.some((l) => l.handle === requireCoachingOrg),
-      }).toEqual({ path: layer.route.path, gated: true });
+  test.each([
+    ['sessions', sessionsRouter],
+    ['tests', testsRouter],
+  ])(
+    'every route of the %s router carries the gate on the route itself, so a new route cannot miss it',
+    (_n, router) => {
+      const routes = router.stack.filter((l) => l.route);
+      expect(routes.length).toBeGreaterThan(0);
+      // Never a router-level gate: it would answer for the study-center routers' paths.
+      expect(router.stack.some((l) => !l.route && l.handle === requireCoachingOrg)).toBe(false);
+      for (const layer of routes) {
+        expect({
+          path: layer.route.path,
+          gated: layer.route.stack.some((l) => l.handle === requireCoachingOrg),
+        }).toEqual({ path: layer.route.path, gated: true });
+      }
     }
-  });
+  );
 
   test('the roll-call-only routes are exactly the reviewed list', () => {
     expect(gatedKeys('reject')).toEqual(ROLL_CALL_ONLY_ROUTES);

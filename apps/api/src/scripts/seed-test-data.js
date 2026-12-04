@@ -40,6 +40,8 @@ import { GradeLock } from '../models/GradeLock.js';
 import { ReportCardBatch } from '../models/ReportCardBatch.js';
 import { Timetable } from '../models/Timetable.js';
 import { ClassSession } from '../models/ClassSession.js';
+import { Test } from '../models/Test.js';
+import { TestResult } from '../models/TestResult.js';
 import { generateSessions } from '../services/classSession.service.js';
 import { periodNumberForStart } from '../utils/timeOverlap.js';
 import { SubjectTeacher } from '../models/SubjectTeacher.js';
@@ -103,6 +105,9 @@ const USERS = {
   coachingOwner: { email: 'owner@coaching.local', username: 'test-coaching-owner' },
   coachingTeacher: { email: 'teacher@coaching.local', username: 'test-coaching-teacher' },
   tuitionOwner: { email: 'owner@tuition.local', username: 'test-tuition-owner' },
+  // Learners with a login (student role, linked to a seeded Student): the /me/tests fixtures.
+  coachingLearner: { email: 'learner1@coaching.local', username: 'test-coaching-learner1' },
+  tuitionLearner: { email: 'learner1@tuition.local', username: 'test-tuition-learner1' },
   // Owner of the centre with no saved profile: the first-run prompt fixture.
   coachingNewOwner: { email: 'owner@coachingnew.local', username: 'test-coachingnew-owner' },
   // Verified, but belonging to no tenant at all — the state every
@@ -160,6 +165,8 @@ async function run() {
   await StaffMember.syncIndexes();
   await AttendanceRecord.syncIndexes();
   await ClassSession.syncIndexes();
+  await Test.syncIndexes();
+  await TestResult.syncIndexes();
   await Grade.syncIndexes();
   await Timetable.syncIndexes();
   await TimetablePublish.syncIndexes();
@@ -2645,6 +2652,7 @@ async function run() {
       members: [
         ['coachingOwner', 'tenant_admin'],
         ['coachingTeacher', 'teacher'],
+        ['coachingLearner', 'student'],
       ],
       batches: [
         {
@@ -2682,7 +2690,10 @@ async function run() {
       name: 'Tuition Centre',
       orgCode: 'TUITNCT2',
       centre: { profile: 'tuition' },
-      members: [['tuitionOwner', 'tenant_admin']],
+      members: [
+        ['tuitionOwner', 'tenant_admin'],
+        ['tuitionLearner', 'student'],
+      ],
       batches: [
         {
           name: 'Class 9 Maths',
@@ -3161,6 +3172,142 @@ async function run() {
       };
     }
 
+    // Test series (TICKET-012 phase 4). Coaching: three tests on the JEE batch (an empty draft,
+    // a published one with negative marking, an older published one) with results for its five
+    // learners, one absent; learner 1 holds a login. Tuition: one simple published test for two
+    // learners added to Class 9 Maths. Direct upserts, no service side effects.
+    let centreTests;
+    const seedTest = async (batchSectionId, def) => {
+      const test = await Test.findOneAndUpdate(
+        { tenantId: centreId, sectionId: batchSectionId, title: def.title },
+        {
+          $setOnInsert: {
+            tenantId: centreId,
+            sectionId: batchSectionId,
+            title: def.title,
+            date: seedDay(def.dayOffset),
+            sections: def.sections,
+            negativeMarking: def.negativeMarking ?? { enabled: false, perWrong: 0, perCorrect: 1 },
+            status: def.status,
+            ...(def.status === 'published' && { publishedAt: new Date() }),
+          },
+        },
+        { upsert: true, new: true, ...BYPASS_SC }
+      ).lean();
+      for (const r of def.results ?? []) {
+        const marks = r.marks ?? [];
+        await TestResult.updateOne(
+          { tenantId: centreId, testId: test._id, studentId: r.studentId },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              sectionId: batchSectionId,
+              absent: Boolean(r.absent),
+              marks,
+              total: r.absent ? null : marks.reduce((sum, m) => sum + m.marks, 0),
+              remark: r.remark,
+            },
+          },
+          { upsert: true }
+        );
+      }
+      return { _id: String(test._id), title: def.title };
+    };
+    const marksOf = (...values) => values.map((marks, i) => ({ sectionKey: `s${i + 1}`, marks }));
+    if (spec.key === 'coaching') {
+      const jee = batches['JEE 2027'];
+      await Student.updateOne(
+        { tenantId: centreId, _id: jee.learnerIds[0] },
+        { $set: { userId: users.coachingLearner._id } }
+      );
+      const threeSubjects = [
+        { key: 's1', name: 'Physics', subjectId: centreSubjects.Physics._id, maxMarks: 100 },
+        { key: 's2', name: 'Chemistry', subjectId: centreSubjects.Chemistry._id, maxMarks: 100 },
+        { key: 's3', name: 'Maths', subjectId: centreSubjects.Maths._id, maxMarks: 100 },
+      ];
+      const [l1, l2, l3, l4, l5] = jee.learnerIds;
+      const draft = await seedTest(jee.sectionId, {
+        title: 'JEE Weekly Test 3 (draft)',
+        dayOffset: 2,
+        status: 'draft',
+        sections: threeSubjects,
+      });
+      const negative = await seedTest(jee.sectionId, {
+        title: 'JEE Mock 2 (negative marking)',
+        dayOffset: -3,
+        status: 'published',
+        sections: threeSubjects,
+        negativeMarking: { enabled: true, perWrong: 1, perCorrect: 4 },
+        results: [
+          { studentId: l1, marks: marksOf(82, 64, 71), remark: 'Chemistry needs work' },
+          { studentId: l2, marks: marksOf(90, 78, 85) },
+          { studentId: l3, marks: marksOf(60, 55, 58) },
+          { studentId: l4, marks: marksOf(-2, 20, 31) },
+          { studentId: l5, absent: true },
+        ],
+      });
+      const older = await seedTest(jee.sectionId, {
+        title: 'JEE Mock 1',
+        dayOffset: -17,
+        status: 'published',
+        sections: threeSubjects,
+        results: [
+          { studentId: l1, marks: marksOf(70, 60, 66) },
+          { studentId: l2, marks: marksOf(85, 80, 79) },
+          { studentId: l3, marks: marksOf(58, 61, 50) },
+          { studentId: l4, marks: marksOf(35, 30, 40) },
+          { studentId: l5, marks: marksOf(64, 59, 62) },
+        ],
+      });
+      centreTests = { draft, negative, older, learnerEmail: users.coachingLearner.email };
+    }
+    if (spec.key === 'tuition') {
+      const batch = batches['Class 9 Maths'];
+      const learners = [];
+      for (const [i, firstName] of ['Tara', 'Tej'].entries()) {
+        const admissionNo = `TUITION-T${i + 1}`;
+        const learner = await Student.findOneAndUpdate(
+          { tenantId: centreId, admissionNo },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              admissionNo,
+              firstName,
+              lastName: 'Tuition',
+              sectionId: batch.sectionId,
+              status: 'active',
+              ...(i === 0 && { userId: users.tuitionLearner._id }),
+            },
+          },
+          { upsert: true, new: true, ...BYPASS_SC }
+        ).lean();
+        await Enrollment.findOneAndUpdate(
+          { tenantId: centreId, studentId: learner._id, sectionId: batch.sectionId },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              studentId: learner._id,
+              sectionId: batch.sectionId,
+              status: 'active',
+            },
+          },
+          { upsert: true, ...BYPASS_SC }
+        );
+        learners.push(learner._id);
+      }
+      const unit = await seedTest(batch.sectionId, {
+        title: 'Class 9 Maths Unit Test 1',
+        dayOffset: -5,
+        status: 'published',
+        sections: [{ key: 's1', name: 'Maths', maxMarks: 50 }],
+        results: [
+          { studentId: learners[0], marks: marksOf(41), remark: 'Good work' },
+          { studentId: learners[1], marks: marksOf(27) },
+        ],
+      });
+      centreTests = { unit, learnerEmail: users.tuitionLearner.email };
+    }
+
     centreTenants[spec.key] = {
       _id: String(centreId),
       subdomain: spec.key,
@@ -3173,6 +3320,7 @@ async function run() {
       ),
       ...(centreFees && { fees: centreFees }),
       ...(centreSessions && { sessions: centreSessions }),
+      ...(centreTests && { tests: centreTests }),
     };
   }
 

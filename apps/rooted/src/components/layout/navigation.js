@@ -212,6 +212,14 @@ export function getNavGroups(t, orgType) {
           icon: BarChart2,
           permission: 'grades:read',
         },
+        // Coaching and tuition centers: a test series with marks, and rank under coaching.
+        {
+          to: '/academic/tests',
+          label: t('nav.tests'),
+          icon: ClipboardList,
+          permission: 'grades:read',
+          coachingOnly: true,
+        },
         {
           to: '/academic/my-timetable',
           label: t('nav.mySchedule'),
@@ -251,6 +259,13 @@ export function getNavGroups(t, orgType) {
           label: t('nav.myGrades'),
           icon: BookOpen,
           permission: 'self:grades:read',
+        },
+        {
+          to: '/me/tests',
+          label: t('nav.myTests'),
+          icon: ClipboardList,
+          permission: 'self:grades:read',
+          coachingOnly: true,
         },
       ],
     },

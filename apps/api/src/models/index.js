@@ -61,6 +61,8 @@ export { SubjectTeacher } from './SubjectTeacher.js';
 export { Tenant } from './Tenant.js';
 export { TenantMembership } from './TenantMembership.js';
 export { Term } from './Term.js';
+export { Test } from './Test.js';
+export { TestResult } from './TestResult.js';
 export { ClassSession } from './ClassSession.js';
 export { Timetable } from './Timetable.js';
 export { TimetablePublish } from './TimetablePublish.js';

@@ -26,6 +26,7 @@ import walkInRouter from './routes/walkins.js';
 import seatsRouter from './routes/seats.js';
 import visitsRouter from './routes/visits.js';
 import sessionsRouter from './routes/sessions.js';
+import testsRouter from './routes/tests.js';
 import studentHistoryRouter from './routes/studentHistory.js';
 import trainingRouter from './routes/training.js';
 import roadmapRouter from './routes/roadmap.js';
@@ -206,6 +207,9 @@ app.use(resolveTenant);
 app.use('/me', meRouter);
 app.use('/tenant', tenantRouter);
 app.use('/academic', requireModuleEnabled('academic'), academicRouter);
+// Coaching and tuition test series: gated on orgType per route, mounted right after the
+// academic router for the same reason as the sessions router below.
+app.use('/academic', requireModuleEnabled('academic'), testsRouter);
 // Coaching and tuition class sessions: gated on orgType per route (requireCoachingOrg). Not a
 // router-level gate, because this router shares /academic with the study-center routers below:
 // a router-level 403 here would answer for their paths too.

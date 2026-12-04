@@ -29,6 +29,7 @@ import { SeatAllocation } from '../models/SeatAllocation.js';
 import { requireSeatsOrg } from '../middleware/requireSeatsOrg.js';
 import { requireCoachingOrg } from '../middleware/requireCoachingOrg.js';
 import { learnerSessions } from '../services/classSession.service.js';
+import { learnerTests } from '../services/testSeries.service.js';
 import { dayStringInTz } from '../utils/dayKey.js';
 import { filterVisibleTimetableEntries } from '../utils/timetableVisibility.js';
 import {
@@ -316,6 +317,23 @@ router.get(
         assignments: await withBalances(tenantId, assignments, { cycles: true }),
         payments,
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// The learner's own published test results at a coaching or tuition center. The learner is
+// the token's, never a parameter; an unpublished test is withheld here, not hidden in the UI.
+// Rank fields exist only under the coaching profile. A whitelist built in learnerTests().
+router.get(
+  '/tests',
+  requireCoachingOrg,
+  requireModuleEnabled('academic'),
+  requirePermission('self:grades:read'),
+  async (req, res, next) => {
+    try {
+      res.json(await learnerTests({ tenant: req.tenant, studentId: studentIdOf(req) }));
     } catch (err) {
       next(err);
     }
