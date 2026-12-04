@@ -95,6 +95,7 @@ beforeAll(async () => {
     ['other', 'school-b', 'school'],
     ['study', 'study-a', 'study_center'],
     ['college', 'college-a', 'college'],
+    ['coaching', 'coaching-a', 'coaching_tuition_center'],
   ]) {
     const made = await makeTenant(subdomain, orgType);
     tenants[key] = made.tenant;
@@ -107,6 +108,7 @@ beforeAll(async () => {
   tokens.otherAdmin = await makeMember(tenants.other, roles.other.tenant_admin, 'oadmin');
   tokens.studyAdmin = await makeMember(tenants.study, roles.study.tenant_admin, 'sadmin');
   tokens.collegeAdmin = await makeMember(tenants.college, roles.college.tenant_admin, 'cadmin');
+  tokens.coachingAdmin = await makeMember(tenants.coaching, roles.coaching.tenant_admin, 'coadmin');
 
   app = express();
   app.use(express.json());
@@ -309,11 +311,43 @@ describe('auto admission numbers (study center)', () => {
     expect(res.status).toBe(409);
   });
 
-  test('other org types still require one, and have no preview', async () => {
+  test('schools still require one, and have no preview', async () => {
     const res = await call('post', '/academic/students', 'admin', noNumber);
     expect(res.status).toBe(400);
     const peek = await call('get', '/academic/students/next-admission-no', 'admin');
     expect(peek.status).toBe(404);
+  });
+});
+
+describe('auto admission numbers (coaching and tuition center)', () => {
+  const post = (body) => call('post', '/academic/students', 'coachingAdmin', body, 'coaching');
+  const noNumber = { firstName: 'Auto', lastName: 'Learner' };
+
+  test('numbers learners 1, 2, 3 and keeps a typed number', async () => {
+    expect((await post(noNumber)).body.admissionNo).toBe('1');
+    expect((await post(noNumber)).body.admissionNo).toBe('2');
+    expect((await post({ ...noNumber, admissionNo: 'COACH-9' })).body.admissionNo).toBe('COACH-9');
+    const peek = await call(
+      'get',
+      '/academic/students/next-admission-no',
+      'coachingAdmin',
+      undefined,
+      'coaching'
+    );
+    expect(peek.body.admissionNo).toBe('3');
+  });
+
+  test('a duplicate typed number is still a 409', async () => {
+    expect((await post({ ...noNumber, admissionNo: '1' })).status).toBe(409);
+  });
+
+  test('numbering is per organization', async () => {
+    const peek = () =>
+      call('get', '/academic/students/next-admission-no', 'coachingAdmin', undefined, 'coaching');
+    const before = (await peek()).body.admissionNo;
+    const res = await call('post', '/academic/students', 'studyAdmin', noNumber, 'study');
+    expect(res.status).toBe(201);
+    expect((await peek()).body.admissionNo).toBe(before);
   });
 });
 

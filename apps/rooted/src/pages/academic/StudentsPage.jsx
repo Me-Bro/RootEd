@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { hasSeats } from '@rooted/shared/utils';
+import { hasSeats, hasAutoNumbers } from '@rooted/shared/utils';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight } from 'lucide-react';
 import api from '../../lib/api.js';
@@ -40,13 +40,16 @@ function AddStudentModal({ open, onOpenChange, onAdded, sections, classes, canCr
   const [showCreateSection, setShowCreateSection] = useState(false);
   const [form, setForm] = useState(() => formFromStudent({}, orgType));
   const [error, setError] = useState('');
-  // Study centers number learners themselves; double-click switches to typing.
+  // Study-center-only layout (single-tier batch, fee structure on the form).
   const autoAdmission = hasSeats(orgType);
+  // Study, coaching and tuition centers number learners themselves; double-click
+  // switches to typing.
+  const autoNumber = hasAutoNumbers(orgType);
   const [overrideAdmission, setOverrideAdmission] = useState(false);
   const { data: nextAdmissionNo } = useQuery({
     queryKey: ['students', 'next-admission-no'],
     queryFn: () => api.get('/academic/students/next-admission-no').then((r) => r.data.admissionNo),
-    enabled: autoAdmission && open,
+    enabled: autoNumber && open,
     staleTime: 0,
     gcTime: 0,
   });
@@ -99,7 +102,7 @@ function AddStudentModal({ open, onOpenChange, onAdded, sections, classes, canCr
           }}
           className="grid grid-cols-1 gap-4 sm:grid-cols-2"
         >
-          {autoAdmission && !overrideAdmission ? (
+          {autoNumber && !overrideAdmission ? (
             <div className="flex flex-col gap-1">
               <Input
                 label={t('academic.students.admissionNo')}

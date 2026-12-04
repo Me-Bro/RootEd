@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { indianMobileSchema } from './studyCenter.schema.js';
 import { dayStringSchema } from './fee.schema.js';
-import { hasSeats } from '../utils/orgTypes.js';
+import { hasSeats, hasAutoNumbers } from '../utils/orgTypes.js';
 import { isValidAadhaar, normalizeAadhaar, studentGroupFor } from '../utils/student.js';
 
 export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
@@ -166,9 +166,10 @@ function build(mode, orgType) {
     // The admission number is the student's identity in the roster and in
     // imports, so it is set once and never patched. A new student is always
     // active; status and its reason only change through an update.
-    // A study center may leave it out: the server then assigns the next number.
+    // Study, coaching and tuition centers may leave it out: the server then assigns
+    // the next number.
     const admissionNo = z.string().trim().min(1).max(50);
-    shape.admissionNo = hasSeats(orgType) ? admissionNo.optional() : admissionNo;
+    shape.admissionNo = hasAutoNumbers(orgType) ? admissionNo.optional() : admissionNo;
     shape.email = f(z.string().trim().toLowerCase().email());
     // Study centers: one fee structure to assign to the new learner, and for a
     // monthly/weekly structure the day billing starts (default today).

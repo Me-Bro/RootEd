@@ -33,3 +33,10 @@ export function isBatchOrgType(orgType) {
 export function hasSeats(orgType) {
   return orgType === 'study_center';
 }
+
+// True where the server numbers students (admission number) and staff (employee
+// ID) itself when none is typed. Schools and colleges keep typing their own, since
+// they usually carry an existing register. Add an orgType here to switch it on.
+export function hasAutoNumbers(orgType) {
+  return orgType === 'study_center' || orgType === 'coaching_tuition_center';
+}

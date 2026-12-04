@@ -3,6 +3,7 @@ import { useForm, Controller } from 'react-hook-form';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { createStaffMemberSchema } from '@rooted/shared/schemas';
+import { hasAutoNumbers } from '@rooted/shared/utils';
 import api from '../../lib/api.js';
 import { formResolver, applyServerErrors } from '../../lib/formValidation.js';
 import { useAuth } from '../../contexts/useAuth.js';
@@ -61,6 +62,18 @@ function AddStaffModal({ open, onOpenChange, onAdded }) {
   const [step, setStep] = useState(0);
   const [error, setError] = useState('');
 
+  // Study, coaching and tuition centers number staff themselves; double-click
+  // switches to typing. Left blank, the server assigns the number at save time.
+  const autoNumber = hasAutoNumbers(user?.orgType);
+  const [overrideEmployeeId, setOverrideEmployeeId] = useState(false);
+  const { data: nextEmployeeId } = useQuery({
+    queryKey: ['staff-members', 'next-employee-id'],
+    queryFn: () => api.get('/staff/members/next-employee-id').then((r) => r.data.employeeId),
+    enabled: autoNumber && open,
+    staleTime: 0,
+    gcTime: 0,
+  });
+
   const {
     register,
     handleSubmit,
@@ -109,6 +122,7 @@ function AddStaffModal({ open, onOpenChange, onAdded }) {
       });
       queryClient.invalidateQueries({ queryKey: ['staff-members'] });
       onOpenChange(false);
+      setOverrideEmployeeId(false);
       setStep(0);
       setError('');
     },
@@ -210,11 +224,31 @@ function AddStaffModal({ open, onOpenChange, onAdded }) {
                   </p>
                 </div>
               )}
-              <Input
-                label={t('staff.directory.employeeId')}
-                error={errors.employeeId?.message}
-                {...register('employeeId')}
-              />
+              {autoNumber && !overrideEmployeeId ? (
+                <div className="flex flex-col gap-1">
+                  <Input
+                    label={t('staff.directory.employeeId')}
+                    value={nextEmployeeId ?? ''}
+                    readOnly
+                    onDoubleClick={() => {
+                      setOverrideEmployeeId(true);
+                      setValue('employeeId', nextEmployeeId ?? '');
+                    }}
+                    title={t('staff.directory.employeeIdAutoHint')}
+                    className="cursor-pointer bg-muted/40"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {t('staff.directory.employeeIdAutoHint')}
+                  </p>
+                </div>
+              ) : (
+                <Input
+                  label={t('staff.directory.employeeId')}
+                  error={errors.employeeId?.message}
+                  autoFocus={overrideEmployeeId}
+                  {...register('employeeId')}
+                />
+              )}
               <Input
                 label={t('staff.directory.designation')}
                 error={errors.designation?.message}

@@ -1,4 +1,5 @@
 import { studentCreateSchemaFor } from '@rooted/shared/schemas';
+import { hasAutoNumbers } from '@rooted/shared/utils';
 
 // Which CSV column a schema field comes from, so a row error names the column
 // the person has to fix.
@@ -28,7 +29,8 @@ function whatsappFields(value) {
  * Turns one CSV row into what Student.create takes, validated by the same schema
  * the Add Student form uses, so an import cannot store what the form would refuse.
  *
- * Columns: admissionNo, firstName, lastName (required); sectionId (a section
+ * Columns: admissionNo (optional on study, coaching and tuition centers, where a
+ * blank is numbered by the server), firstName, lastName (required); sectionId (a section
  * *name*, resolved by the route), rollNo (schools only), dateOfBirth, gender, email (becomes a login,
  * so it is returned apart from the fields), phone, whatsapp, admissionDate, city,
  * pincode, and guardianName / guardianPhone / guardianRelation / guardianEmail /
@@ -46,12 +48,14 @@ export function mapImportRow(row, orgType) {
     return '';
   };
 
-  if (!get('admissionNo') || !get('firstName') || !get('lastName')) {
+  // A blank admissionNo is fine where the server numbers students itself.
+  if ((!get('admissionNo') && !hasAutoNumbers(orgType)) || !get('firstName') || !get('lastName')) {
     return { ok: false, reason: 'Missing required fields' };
   }
 
   const body = {
-    admissionNo: get('admissionNo'),
+    // Left out (not '') when blank: the schema's optional() refuses an empty string.
+    admissionNo: get('admissionNo') || undefined,
     firstName: get('firstName'),
     lastName: get('lastName'),
     dateOfBirth: get('dateOfBirth'),
