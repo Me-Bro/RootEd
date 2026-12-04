@@ -1,11 +1,15 @@
 import { useState } from 'react';
+import { useForm, Controller } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { hasSeats, isBatchOrgType } from '@rooted/shared/utils';
+import { createStaffMemberSchema } from '@rooted/shared/schemas';
 import api from '../../lib/api.js';
 import { useAuth } from '../../contexts/useAuth.js';
 import { Button } from '../../components/ui/Button.jsx';
 import { Input } from '../../components/ui/Input.jsx';
+import { formResolver, applyServerErrors } from '../../lib/formValidation.js';
 
 const STEPS = [
   { id: 1, label: 'School Details' },
@@ -40,116 +44,179 @@ function ProgressBar({ currentStep, total }) {
   );
 }
 
+// Each wizard step is its own small form: checked when a field is left, re-checked as it
+// is fixed, and the server's field errors land on the fields (the rest as one message).
+function useStepForm({ defaultValues, resolver, fields, fallback }) {
+  const form = useForm({ mode: 'onTouched', defaultValues, resolver });
+  const [general, setGeneral] = useState('');
+  const onServerError = (err) => {
+    const { general: message } = applyServerErrors(err, form.setError, {
+      stepOfField: Object.fromEntries(fields.map((f) => [f, 0])),
+      fallback,
+    });
+    setGeneral(message);
+  };
+  return { form, general, setGeneral, onServerError };
+}
+
+// A text field that must not be blank (spaces do not count).
+const requiredRule = (t) => ({
+  validate: (v) => String(v ?? '').trim() !== '' || t('common.validation.required'),
+});
+
 // Step 1: School Details
 function StepSchoolDetails({ onNext }) {
-  const [form, setForm] = useState({
-    name: '',
-    timezone: 'Asia/Kolkata',
-    locale: 'en',
-    currency: 'INR',
+  const { t } = useTranslation();
+  const { form, general, setGeneral, onServerError } = useStepForm({
+    defaultValues: { name: '', timezone: 'Asia/Kolkata', locale: 'en', currency: 'INR' },
+    fields: ['name', 'timezone', 'locale', 'currency'],
+    fallback: 'Failed to save settings',
   });
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = form;
   const mutation = useMutation({
     mutationFn: (data) => api.patch('/tenant/settings', data),
     onSuccess: () => onNext(),
+    onError: onServerError,
   });
 
   return (
-    <div className="flex flex-col gap-4">
+    <form
+      noValidate
+      onSubmit={handleSubmit((data) => {
+        setGeneral('');
+        mutation.mutate(data);
+      })}
+      className="flex flex-col gap-4"
+    >
       <h2 className="text-lg font-semibold">School Details</h2>
       <Input
         label="School Name"
-        value={form.name}
-        onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-        required
+        error={errors.name?.message}
+        {...register('name', requiredRule(t))}
       />
       <Input
         label="Timezone"
-        value={form.timezone}
-        onChange={(e) => setForm((f) => ({ ...f, timezone: e.target.value }))}
         placeholder="Asia/Kolkata"
+        error={errors.timezone?.message}
+        {...register('timezone')}
       />
       <Input
         label="Locale"
-        value={form.locale}
-        onChange={(e) => setForm((f) => ({ ...f, locale: e.target.value }))}
         placeholder="en"
+        error={errors.locale?.message}
+        {...register('locale')}
       />
       <Input
         label="Currency"
-        value={form.currency}
-        onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}
         placeholder="INR"
+        error={errors.currency?.message}
+        {...register('currency')}
       />
-      {mutation.isError && (
-        <p className="text-sm text-red-500">
-          {mutation.error?.response?.data?.error ?? 'Failed to save settings'}
-        </p>
-      )}
-      <Button onClick={() => mutation.mutate(form)} disabled={mutation.isPending || !form.name}>
+      {general && <p className="text-sm text-red-500">{general}</p>}
+      <Button type="submit" disabled={mutation.isPending}>
         {mutation.isPending ? 'Saving…' : 'Next'}
       </Button>
-    </div>
+    </form>
   );
 }
 
 // Step 2: Academic Year
 function StepAcademicYear({ onNext, onBack }) {
-  const [form, setForm] = useState({ name: '', startDate: '', endDate: '' });
+  const { t } = useTranslation();
+  const { form, general, setGeneral, onServerError } = useStepForm({
+    defaultValues: { name: '', startDate: '', endDate: '' },
+    fields: ['name', 'startDate', 'endDate'],
+    fallback: 'Failed to create year',
+  });
+  const {
+    register,
+    control,
+    handleSubmit,
+    getValues,
+    formState: { errors, touchedFields },
+  } = form;
   const mutation = useMutation({
     mutationFn: (data) => api.post('/academic/years', data),
     onSuccess: () => onNext(),
+    onError: onServerError,
   });
+  const dateRule = { validate: (v) => Boolean(v) || t('common.validation.required') };
 
   return (
-    <div className="flex flex-col gap-4">
+    <form
+      noValidate
+      onSubmit={handleSubmit((data) => {
+        setGeneral('');
+        mutation.mutate(data);
+      })}
+      className="flex flex-col gap-4"
+    >
       <h2 className="text-lg font-semibold">Academic Year</h2>
       <Input
         label="Year Name"
-        value={form.name}
-        onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
         placeholder="2024-25"
-        required
+        error={errors.name?.message}
+        {...register('name', requiredRule(t))}
       />
-      <Input
-        label="Start Date"
-        type="date"
-        value={form.startDate}
-        onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))}
-        required
+      <Controller
+        name="startDate"
+        control={control}
+        rules={{
+          ...dateRule,
+          // Changing the start can make an already-typed end date wrong (or right).
+          deps: touchedFields.endDate ? ['endDate'] : [],
+        }}
+        render={({ field }) => (
+          <Input label="Start Date" type="date" error={errors.startDate?.message} {...field} />
+        )}
       />
-      <Input
-        label="End Date"
-        type="date"
-        value={form.endDate}
-        onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))}
-        required
+      <Controller
+        name="endDate"
+        control={control}
+        rules={{
+          validate: (v) => {
+            if (!v) return t('common.validation.required');
+            const start = getValues('startDate');
+            return !start || v >= start || t('common.validation.endBeforeStart');
+          },
+        }}
+        render={({ field }) => (
+          <Input label="End Date" type="date" error={errors.endDate?.message} {...field} />
+        )}
       />
-      {mutation.isError && (
-        <p className="text-sm text-red-500">
-          {mutation.error?.response?.data?.error ?? 'Failed to create year'}
-        </p>
-      )}
+      {general && <p className="text-sm text-red-500">{general}</p>}
       <div className="flex gap-2">
-        <Button variant="outline" onClick={onBack}>
+        <Button type="button" variant="outline" onClick={onBack}>
           Back
         </Button>
-        <Button
-          onClick={() => mutation.mutate(form)}
-          disabled={mutation.isPending || !form.name || !form.startDate || !form.endDate}
-        >
+        <Button type="submit" disabled={mutation.isPending}>
           {mutation.isPending ? 'Saving…' : 'Next'}
         </Button>
       </div>
-    </div>
+    </form>
   );
 }
 
 // Step 3: Class + Section
 function StepClassSection({ onNext, onBack }) {
+  const { t } = useTranslation();
   const { user } = useAuth();
   const isBatch = isBatchOrgType(user?.orgType);
   const seatsOrg = hasSeats(user?.orgType);
-  const [form, setForm] = useState({ className: '', gradeLevel: '', sectionName: '' });
+  const { form, general, setGeneral, onServerError } = useStepForm({
+    defaultValues: { className: '', gradeLevel: '', sectionName: '' },
+    fields: ['className', 'gradeLevel', 'sectionName'],
+    fallback: 'Failed to create class/section',
+  });
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = form;
   const [classId, setClassId] = useState(null);
 
   const classMutation = useMutation({
@@ -162,136 +229,131 @@ function StepClassSection({ onNext, onBack }) {
     onSuccess: () => onNext(),
   });
 
-  async function handleSubmit() {
-    let cid = classId;
-    if (!cid) {
-      const res = await classMutation.mutateAsync(
-        isBatch
-          ? { name: form.className }
-          : { name: form.className, gradeLevel: Number(form.gradeLevel) || 1 }
-      );
-      cid = res.data._id;
-    }
-    // A study center's batch comes with its one section; there is no group to add.
-    if (form.sectionName && !seatsOrg) {
-      await sectionMutation.mutateAsync({ classId: cid, name: form.sectionName });
-    } else {
-      onNext();
+  async function submit(values) {
+    setGeneral('');
+    try {
+      let cid = classId;
+      if (!cid) {
+        const res = await classMutation.mutateAsync(
+          isBatch
+            ? { name: values.className }
+            : { name: values.className, gradeLevel: Number(values.gradeLevel) || 1 }
+        );
+        cid = res.data._id;
+      }
+      // A study center's batch comes with its one section; there is no group to add.
+      if (values.sectionName && !seatsOrg) {
+        await sectionMutation.mutateAsync({ classId: cid, name: values.sectionName });
+      } else {
+        onNext();
+      }
+    } catch (err) {
+      onServerError(err);
     }
   }
 
   const isBusy = classMutation.isPending || sectionMutation.isPending;
-  const error = classMutation.error || sectionMutation.error;
 
   return (
-    <div className="flex flex-col gap-4">
+    <form noValidate onSubmit={handleSubmit(submit)} className="flex flex-col gap-4">
       <h2 className="text-lg font-semibold">First Class & Section</h2>
       <Input
         label="Class Name"
-        value={form.className}
-        onChange={(e) => setForm((f) => ({ ...f, className: e.target.value }))}
         placeholder={isBatch ? 'e.g. Morning Batch' : 'Grade 1'}
-        required
+        error={errors.className?.message}
+        {...register('className', requiredRule(t))}
       />
       {!isBatch && (
         <Input
           label="Grade Level"
           type="number"
-          value={form.gradeLevel}
-          onChange={(e) => setForm((f) => ({ ...f, gradeLevel: e.target.value }))}
           placeholder="1"
+          error={errors.gradeLevel?.message}
+          {...register('gradeLevel')}
         />
       )}
       {!seatsOrg && (
         <Input
           label="Section Name"
-          value={form.sectionName}
-          onChange={(e) => setForm((f) => ({ ...f, sectionName: e.target.value }))}
           placeholder="A"
+          error={errors.sectionName?.message}
+          {...register('sectionName')}
         />
       )}
-      {error && (
-        <p className="text-sm text-red-500">
-          {error?.response?.data?.error ?? 'Failed to create class/section'}
-        </p>
-      )}
+      {general && <p className="text-sm text-red-500">{general}</p>}
       <div className="flex gap-2">
-        <Button variant="outline" onClick={onBack}>
+        <Button type="button" variant="outline" onClick={onBack}>
           Back
         </Button>
-        <Button onClick={handleSubmit} disabled={isBusy || !form.className}>
+        <Button type="submit" disabled={isBusy}>
           {isBusy ? 'Saving…' : 'Next'}
         </Button>
       </div>
-    </div>
+    </form>
   );
 }
 
 // Step 4: Invite Staff
 function StepInviteStaff({ onBack, onComplete }) {
-  const [form, setForm] = useState({
-    firstName: '',
-    lastName: '',
-    email: '',
-    designation: '',
-    department: '',
+  const { t } = useTranslation();
+  const { form, general, setGeneral, onServerError } = useStepForm({
+    defaultValues: { firstName: '', lastName: '', email: '', designation: '', department: '' },
+    resolver: formResolver(createStaffMemberSchema, t),
+    fields: ['firstName', 'lastName', 'email', 'designation', 'department'],
+    fallback: 'Failed to invite staff',
   });
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = form;
 
   const mutation = useMutation({
-    mutationFn: (data) => api.post('/staff', data),
+    mutationFn: (data) => api.post('/staff/members', data),
     onSuccess: () => onComplete(),
+    onError: onServerError,
   });
 
   return (
-    <div className="flex flex-col gap-4">
+    <form
+      noValidate
+      onSubmit={handleSubmit((data) => {
+        setGeneral('');
+        mutation.mutate(data);
+      })}
+      className="flex flex-col gap-4"
+    >
       <h2 className="text-lg font-semibold">Invite First Staff Member</h2>
       <div className="grid grid-cols-2 gap-4">
-        <Input
-          label="First Name"
-          value={form.firstName}
-          onChange={(e) => setForm((f) => ({ ...f, firstName: e.target.value }))}
-        />
-        <Input
-          label="Last Name"
-          value={form.lastName}
-          onChange={(e) => setForm((f) => ({ ...f, lastName: e.target.value }))}
-        />
+        <Input label="First Name" error={errors.firstName?.message} {...register('firstName')} />
+        <Input label="Last Name" error={errors.lastName?.message} {...register('lastName')} />
       </div>
-      <Input
-        label="Email"
-        type="email"
-        value={form.email}
-        onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-      />
+      <Input label="Email" type="email" error={errors.email?.message} {...register('email')} />
       <Input
         label="Designation"
-        value={form.designation}
-        onChange={(e) => setForm((f) => ({ ...f, designation: e.target.value }))}
         placeholder="Teacher"
+        error={errors.designation?.message}
+        {...register('designation')}
       />
       <Input
         label="Department"
-        value={form.department}
-        onChange={(e) => setForm((f) => ({ ...f, department: e.target.value }))}
         placeholder="Science"
+        error={errors.department?.message}
+        {...register('department')}
       />
-      {mutation.isError && (
-        <p className="text-sm text-red-500">
-          {mutation.error?.response?.data?.error ?? 'Failed to invite staff'}
-        </p>
-      )}
+      {general && <p className="text-sm text-red-500">{general}</p>}
       <div className="flex gap-2">
-        <Button variant="outline" onClick={onBack}>
+        <Button type="button" variant="outline" onClick={onBack}>
           Back
         </Button>
-        <Button onClick={() => mutation.mutate(form)} disabled={mutation.isPending}>
+        <Button type="submit" disabled={mutation.isPending}>
           {mutation.isPending ? 'Inviting…' : 'Finish Setup'}
         </Button>
-        <Button variant="ghost" onClick={onComplete}>
+        <Button type="button" variant="ghost" onClick={onComplete}>
           Skip
         </Button>
       </div>
-    </div>
+    </form>
   );
 }
 
