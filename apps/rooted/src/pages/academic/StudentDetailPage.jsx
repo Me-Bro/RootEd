@@ -31,6 +31,7 @@ import { PageHeader } from '../../components/ui/PageHeader.jsx';
 import { DataTable, TableRow, TableCell } from '../../components/ui/DataTable.jsx';
 import { useClassSections } from '../../hooks/useClassSections.js';
 import { studentLoginState } from '../../utils/loginState.js';
+import { collapseLectureDays } from '../../utils/studentHome.js';
 import StudentExtraFields from '../../components/students/StudentExtraFields.jsx';
 import StudentProfileDetails from '../../components/students/StudentProfileDetails.jsx';
 import { formFromStudent, studentPayload } from '../../components/students/studentForm.js';
@@ -221,10 +222,12 @@ function StatusChangeDialog({ open, onOpenChange, studentId, targetStatus, label
 
 function AttendanceSummary({ studentId }) {
   const { t } = useTranslation();
-  const { data: records = [], isLoading } = useQuery({
+  const { data: rows = [], isLoading } = useQuery({
     queryKey: ['student-attendance', studentId],
     queryFn: () => api.get(`/academic/attendance?entityId=${studentId}`).then((r) => r.data),
   });
+  // A day counts once even when a coaching learner has a row per lecture.
+  const records = collapseLectureDays(rows).sort((a, b) => new Date(b.date) - new Date(a.date));
 
   if (isLoading)
     return (

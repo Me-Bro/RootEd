@@ -148,3 +148,48 @@ test('todayPeriods lists only today in period order', () => {
     [4, 5, 6]
   );
 });
+
+// Coaching centres record one attendance row per lecture (sessionId set), so a day can hold
+// several rows. The learner's day views count a day once: attended when any lecture was.
+const lec = (date, status, sessionId) => ({ date, status, sessionId });
+
+test('monthSummary counts a day with several lecture rows once, attended if any lecture was', () => {
+  const m = monthSummary(
+    [
+      lec('2026-10-30', 'present', 's1'),
+      lec('2026-10-30', 'absent', 's2'),
+      lec('2026-10-29', 'absent', 's3'),
+      lec('2026-10-29', 'absent', 's4'),
+    ],
+    fri(10, 0)
+  );
+  assert.equal(m.days, 2);
+  assert.deepEqual([m.present, m.late, m.absent], [1, 0, 1]);
+  assert.equal(m.pct, 50);
+  assert.deepEqual(m.absentDates, ['2026-10-29']);
+});
+
+test('absentRun counts days, not lectures, and a day with any attended lecture breaks the run', () => {
+  assert.equal(
+    absentRun([
+      lec('2026-10-30', 'absent', 's1'),
+      lec('2026-10-30', 'absent', 's2'),
+      lec('2026-10-29', 'absent', 's3'),
+    ]),
+    2
+  );
+  assert.equal(
+    absentRun([
+      lec('2026-10-30', 'absent', 's1'),
+      lec('2026-10-30', 'present', 's2'),
+      lec('2026-10-29', 'absent', 's3'),
+    ]),
+    0
+  );
+});
+
+test('rows without a sessionId (school roll call) are never collapsed', () => {
+  const m = monthSummary([rec('2026-10-30', 'present'), rec('2026-10-30', 'absent')], fri(10, 0));
+  assert.equal(m.days, 2);
+  assert.equal(m.pct, 50);
+});

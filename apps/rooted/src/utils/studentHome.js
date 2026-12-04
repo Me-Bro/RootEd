@@ -27,7 +27,34 @@ export function currentAndNext(timetable, now = new Date()) {
 
 const newestFirst = (records) => [...records].sort((a, b) => new Date(b.date) - new Date(a.date));
 
-export function absentRunRecords(records) {
+const dayOf = (date) => new Date(date).toISOString().slice(0, 10);
+
+// A coaching centre records one row per lecture (sessionId set), so one day can hold several.
+// The learner's day views count a day once: attended when any lecture was (present, else late),
+// absent when any was missed, otherwise excused. Rows without a sessionId (school roll call)
+// pass through untouched.
+export function collapseLectureDays(records) {
+  const plain = [];
+  const days = new Map();
+  for (const r of records) {
+    if (!r.sessionId) {
+      plain.push(r);
+      continue;
+    }
+    const key = dayOf(r.date);
+    const day = days.get(key) ?? { ...r, status: null, statuses: new Set() };
+    day.statuses.add(r.status);
+    days.set(key, day);
+  }
+  const collapsed = [...days.values()].map(({ statuses, ...day }) => ({
+    ...day,
+    status: ['present', 'late', 'absent'].find((s) => statuses.has(s)) ?? [...statuses][0],
+  }));
+  return [...plain, ...collapsed];
+}
+
+export function absentRunRecords(allRecords) {
+  const records = collapseLectureDays(allRecords);
   const run = [];
   for (const r of newestFirst(records)) {
     if (r.status !== 'absent') break;
@@ -53,8 +80,8 @@ export const periodEnded = (entry, now = new Date()) =>
 
 // This calendar month's attendance: counts, % attended (present or late), and the dates
 // of the late and absent days, newest first. pct is null when no day is marked.
-export function monthSummary(records, now = new Date()) {
-  const inMonth = records.filter((r) => {
+export function monthSummary(allRecords, now = new Date()) {
+  const inMonth = collapseLectureDays(allRecords).filter((r) => {
     const d = new Date(r.date);
     return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
   });
