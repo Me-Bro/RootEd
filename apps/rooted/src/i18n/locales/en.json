@@ -58,7 +58,9 @@
     "subjects": "Subjects",
     "emailLogs": "Email Logs",
     "pendingFees": "Pending fees",
-    "finance": "Finance"
+    "finance": "Finance",
+    "sessions": "Class sessions",
+    "mySessions": "My lectures"
   },
   "auth": {
     "login": "Login",
@@ -184,7 +186,9 @@
       "tuesday": "Tuesday",
       "wednesday": "Wednesday",
       "thursday": "Thursday",
-      "friday": "Friday"
+      "friday": "Friday",
+      "saturday": "Saturday",
+      "sunday": "Sunday"
     },
     "done": "Done",
     "loadFailed": "Could not load this. Check your connection and try again.",
@@ -1113,7 +1117,15 @@
       "copyResult": "Copied {{copied}}, skipped {{skipped}} (already existed).",
       "copying": "Copying…",
       "copy": "Copy",
-      "teacherPrefilled": "Pre-filled from the subject’s teacher. You can change it."
+      "teacherPrefilled": "Pre-filled from the subject’s teacher. You can change it.",
+      "lecturesTitle": "Weekly lectures",
+      "coachingHint": "Lectures have start and end times and repeat every week. Generate dated sessions from the Class sessions page.",
+      "addLecture": "Add lecture",
+      "addLectureTitle": "Add lecture on {{day}}",
+      "editLectureTitle": "Edit lecture on {{day}}",
+      "noLecturesDay": "No lectures",
+      "removeLecture": "Remove",
+      "noTeacher": "No teacher"
     },
     "mySchedule": {
       "title": "My Schedule",
@@ -1205,6 +1217,86 @@
       "goStaff": "Go to Staff",
       "noTerms": "No terms yet for the active academic year.",
       "goYears": "Add a term"
+    },
+    "sessions": {
+      "title": "Class sessions",
+      "subtitle": "Dated lectures from the weekly timetable. Mark each one as it happens.",
+      "weekOf": "Week of {{from}} to {{to}}",
+      "prevWeek": "Previous week",
+      "nextWeek": "Next week",
+      "thisWeek": "This week",
+      "generate": "Generate sessions for this week",
+      "generated": "{{created}} new sessions created, {{existing}} already there.",
+      "generateFailed": "Could not generate sessions.",
+      "addOneOff": "Add one-off lecture",
+      "oneOffTitle": "Add a one-off lecture",
+      "type": "Type",
+      "batch": "Batch",
+      "pickBatch": "Select a batch",
+      "pickBatchPrompt": "Select a batch to see its weekly lectures.",
+      "noBatches": "Create a batch first.",
+      "date": "Date",
+      "topic": "Topic",
+      "empty": "No lectures this week.",
+      "emptyHint": "Add the weekly timetable, then generate sessions.",
+      "mark": {
+        "title": "Mark attendance",
+        "back": "Back to sessions",
+        "hint": "Everyone is marked present. Tap only those who were not, then save once.",
+        "noLearners": "There are no active learners in this batch.",
+        "cancelledNotice": "This lecture was cancelled, so attendance cannot be marked.",
+        "topic": "Topic taught (optional)",
+        "save": "Save attendance",
+        "saved": "Attendance saved.",
+        "countPresent": "{{n}} present",
+        "countAbsent": "{{n}} absent",
+        "countLate": "{{n}} late",
+        "countExcused": "{{n}} excused",
+        "status": {
+          "present": "Present",
+          "absent": "Absent",
+          "late": "Late",
+          "excused": "Excused"
+        }
+      },
+      "review": "Review",
+      "cancel": "Cancel lecture",
+      "cancelTitle": "Cancel {{subject}} ({{batch}})",
+      "cancelReason": "Reason",
+      "cancelConfirm": "Cancel lecture",
+      "cancelFailed": "Could not cancel this lecture.",
+      "cancelledReason": "Cancelled: {{reason}}",
+      "keep": "Keep it",
+      "saveFailed": "Could not save. Try again.",
+      "status": {
+        "scheduled": "Scheduled",
+        "held": "Held",
+        "cancelled": "Cancelled"
+      },
+      "kind": {
+        "regular": "Regular",
+        "demo": "Demo",
+        "makeup": "Makeup"
+      },
+      "workload": {
+        "heading": "Teaching hours",
+        "month": "Month",
+        "held": "Lectures held",
+        "hours": "Hours",
+        "empty": "No lectures held this month."
+      },
+      "missed": {
+        "heading": "Missed lectures",
+        "empty": "No missed lectures."
+      },
+      "mine": {
+        "title": "My lectures",
+        "upcoming": "Upcoming",
+        "attended": "Attended",
+        "noUpcoming": "No upcoming lectures.",
+        "noAttended": "No attended lectures yet."
+      },
+      "markAction": "Mark attendance"
     }
   },
   "staff": {

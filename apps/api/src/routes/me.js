@@ -27,6 +27,9 @@ import { Subject } from '../models/Subject.js';
 import { Enrollment } from '../models/Enrollment.js';
 import { SeatAllocation } from '../models/SeatAllocation.js';
 import { requireSeatsOrg } from '../middleware/requireSeatsOrg.js';
+import { requireCoachingOrg } from '../middleware/requireCoachingOrg.js';
+import { learnerSessions } from '../services/classSession.service.js';
+import { dayStringInTz } from '../utils/dayKey.js';
 import { filterVisibleTimetableEntries } from '../utils/timetableVisibility.js';
 import {
   progressQuerySchema,
@@ -313,6 +316,28 @@ router.get(
         assignments: await withBalances(tenantId, assignments, { cycles: true }),
         payments,
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// The learner's own lectures at a coaching or tuition center: what is coming up in their
+// batches and what they attended. A whitelist built in learnerSessions().
+router.get(
+  '/sessions',
+  requireCoachingOrg,
+  requireModuleEnabled('academic'),
+  requirePermission('self:attendance:read'),
+  async (req, res, next) => {
+    try {
+      res.json(
+        await learnerSessions({
+          tenantId: req.tenant._id,
+          studentId: studentIdOf(req),
+          today: dayStringInTz(new Date(), req.tenant.timezone),
+        })
+      );
     } catch (err) {
       next(err);
     }

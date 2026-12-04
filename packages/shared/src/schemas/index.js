@@ -12,6 +12,7 @@ export * from './enquiry.schema.js';
 export * from './roadmap.schema.js';
 export * from './studyCenter.schema.js';
 export * from './coachingCentre.schema.js';
+export * from './classSession.schema.js';
 export * from './student.schema.js';
 export * from './reportCard.schema.js';
 export * from './expense.schema.js';

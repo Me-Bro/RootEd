@@ -68,6 +68,9 @@ const TUITION = [
     (to) => !['/expense', '/expense/budgets', '/inventory', '/inventory/depreciation'].includes(to)
   ),
   '/tenant/centre',
+  // Dated lectures, marked one by one: coaching and tuition only.
+  '/academic/sessions',
+  '/me/sessions',
 ].sort();
 
 const STUDY_CENTER = [
@@ -146,6 +149,16 @@ test('a college has the same sidebar as a school', () => {
 
 test('a coaching / tuition centre gets the school sidebar without expense or inventory', () => {
   assert.deepEqual(hrefs(admin('coaching_tuition_center')), TUITION);
+});
+
+test('class sessions are shown to coaching and tuition centres and to no other org', () => {
+  for (const orgType of ['school', 'college', 'study_center']) {
+    assert.ok(!hrefs(admin(orgType)).includes('/academic/sessions'), orgType);
+  }
+  assert.ok(hrefs(admin('coaching_tuition_center')).includes('/academic/sessions'));
+  const self = { permissions: ['self:attendance:read'] };
+  assert.ok(hrefs({ ...self, orgType: 'coaching_tuition_center' }).includes('/me/sessions'));
+  assert.ok(!hrefs({ ...self, orgType: 'school' }).includes('/me/sessions'));
 });
 
 test('a study center owner sees exactly the study-center sidebar', () => {

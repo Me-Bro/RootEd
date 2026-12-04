@@ -39,6 +39,9 @@ import { Visit } from '../models/Visit.js';
 import { GradeLock } from '../models/GradeLock.js';
 import { ReportCardBatch } from '../models/ReportCardBatch.js';
 import { Timetable } from '../models/Timetable.js';
+import { ClassSession } from '../models/ClassSession.js';
+import { generateSessions } from '../services/classSession.service.js';
+import { periodNumberForStart } from '../utils/timeOverlap.js';
 import { SubjectTeacher } from '../models/SubjectTeacher.js';
 import { TimetablePublish } from '../models/TimetablePublish.js';
 import { scoreToLetter } from '@rooted/shared/utils';
@@ -156,6 +159,7 @@ async function run() {
   await Visit.syncIndexes();
   await StaffMember.syncIndexes();
   await AttendanceRecord.syncIndexes();
+  await ClassSession.syncIndexes();
   await Grade.syncIndexes();
   await Timetable.syncIndexes();
   await TimetablePublish.syncIndexes();
@@ -3023,6 +3027,140 @@ async function run() {
       };
     }
 
+    // Class sessions (TICKET-012 phase 3): a weekly timetable for the JEE batch, sessions
+    // generated for last week and this week by the real service, last week's marked held with
+    // attendance, and a few fixed one-offs the specs lean on. Idempotent upserts throughout.
+    let centreSessions;
+    if (spec.key === 'coaching') {
+      const jeeSection = batches['JEE 2027'].sectionId;
+      const slotDefs = [
+        // Physics twice on Mondays: two lectures of one subject on one day.
+        ['Physics', users.coachingTeacher, 1, '10:00', '11:00'],
+        ['Physics', users.coachingTeacher, 1, '16:00', '17:00'],
+        ['Chemistry', users.coachingOwner, 1, '11:00', '12:00'],
+        ['Maths', users.coachingTeacher, 3, '10:00', '11:00'],
+        ['Chemistry', users.coachingOwner, 5, '10:00', '11:00'],
+      ];
+      for (const [subjectName, teacher, dayOfWeek, startTime, endTime] of slotDefs) {
+        await Timetable.updateOne(
+          {
+            tenantId: centreId,
+            academicYearId: centreYear._id,
+            sectionId: jeeSection,
+            dayOfWeek,
+            periodNumber: periodNumberForStart(startTime),
+          },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              academicYearId: centreYear._id,
+              sectionId: jeeSection,
+              subjectId: centreSubjects[subjectName]._id,
+              teacherId: teacher._id,
+              dayOfWeek,
+              startTime,
+              endTime,
+            },
+          },
+          { upsert: true }
+        );
+      }
+
+      // Monday of last week through Sunday of this week, in the centre's calendar.
+      const dow = seedDay(0).getUTCDay();
+      const thisMonday = (offset) =>
+        seedDay(-((dow + 6) % 7) + offset)
+          .toISOString()
+          .slice(0, 10);
+      await generateSessions({
+        tenantId: centreId,
+        from: thisMonday(-7),
+        to: thisMonday(6),
+        createdBy: users.coachingOwner._id,
+      });
+
+      // Last week's lectures were held: everyone present except the first JEE learner.
+      const learnerObjectIds = batches['JEE 2027'].learnerIds;
+      const past = await ClassSession.find({
+        tenantId: centreId,
+        sectionId: jeeSection,
+        date: { $lt: seedDay(0) },
+        status: 'scheduled',
+      }).lean();
+      for (const session of past) {
+        await ClassSession.updateOne(
+          { _id: session._id, tenantId: centreId },
+          { $set: { status: 'held', heldAt: new Date(), topic: 'Seed lecture' } }
+        );
+        for (const [index, studentId] of learnerObjectIds.entries()) {
+          await AttendanceRecord.updateOne(
+            {
+              tenantId: centreId,
+              date: session.date,
+              entityType: 'student',
+              entityId: studentId,
+              subjectId: session.subjectId,
+              sessionId: session._id,
+            },
+            {
+              $setOnInsert: {
+                sectionId: jeeSection,
+                status: index === 0 && session.startTime === '10:00' ? 'absent' : 'present',
+                markedBy: users.coachingTeacher._id,
+              },
+            },
+            { upsert: true }
+          );
+        }
+      }
+
+      const oneOff = async (key, fields) => {
+        const doc = await ClassSession.findOneAndUpdate(
+          {
+            tenantId: centreId,
+            sectionId: jeeSection,
+            subjectId: centreSubjects.Maths._id,
+            date: fields.date,
+            startTime: fields.startTime,
+          },
+          {
+            $setOnInsert: {
+              teacherId: users.coachingTeacher._id,
+              endTime: fields.endTime,
+              kind: 'makeup',
+              ...fields.rest,
+            },
+          },
+          { upsert: true, new: true }
+        ).lean();
+        return { _id: String(doc._id), key };
+      };
+      // One cancelled lecture, and one still to be marked (the mark-session spec's target).
+      const cancelled = await oneOff('cancelled', {
+        date: seedDay(1),
+        startTime: '15:00',
+        endTime: '16:00',
+        rest: {
+          status: 'cancelled',
+          cancelReason: 'Teacher unwell',
+          cancelledAt: new Date(),
+          topic: 'Seed cancelled lecture',
+        },
+      });
+      const toMark = await oneOff('toMark', {
+        date: seedDay(0),
+        startTime: '06:00',
+        endTime: '07:00',
+        rest: { status: 'scheduled', topic: 'Seed lecture to mark' },
+      });
+      centreSessions = {
+        cancelled: { _id: cancelled._id },
+        toMark: { _id: toMark._id },
+        nextWeekFrom: thisMonday(7),
+        nextWeekTo: thisMonday(13),
+      };
+    }
+
     centreTenants[spec.key] = {
       _id: String(centreId),
       subdomain: spec.key,
@@ -3034,6 +3172,7 @@ async function run() {
         Object.entries(centreSubjects).map(([n, sub]) => [n, { _id: String(sub._id) }])
       ),
       ...(centreFees && { fees: centreFees }),
+      ...(centreSessions && { sessions: centreSessions }),
     };
   }
 

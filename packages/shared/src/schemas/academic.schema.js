@@ -128,22 +128,31 @@ export const reportCardHistoryQuerySchema = z.object({
 
 const timeString = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Invalid time');
 
+const timetableEntryFields = {
+  academicYearId: objectId,
+  sectionId: objectId,
+  subjectId: objectId,
+  teacherId: objectId,
+  dayOfWeek: z.coerce.number().int().min(0).max(6),
+  startTime: timeString,
+  endTime: timeString,
+  room: z.string().trim().min(1).optional(),
+};
+const endsAfterStart = [
+  (v) => v.endTime > v.startTime,
+  { message: 'endTime must be after startTime', path: ['endTime'] },
+];
+
 export const timetableEntrySchema = z
-  .object({
-    academicYearId: objectId,
-    sectionId: objectId,
-    subjectId: objectId,
-    teacherId: objectId,
-    dayOfWeek: z.coerce.number().int().min(0).max(6),
-    periodNumber: z.coerce.number().int().positive(),
-    startTime: timeString,
-    endTime: timeString,
-    room: z.string().trim().min(1).optional(),
-  })
-  .refine((v) => v.endTime > v.startTime, {
-    message: 'endTime must be after startTime',
-    path: ['endTime'],
-  });
+  .object({ ...timetableEntryFields, periodNumber: z.coerce.number().int().positive() })
+  .refine(...endsAfterStart);
+
+// Coaching and tuition batches have lectures at times, not periods: the server derives the
+// period number from the start time, so a typed one is accepted and ignored.
+export const coachingTimetableEntrySchema = z
+  .object({ ...timetableEntryFields, periodNumber: z.unknown().optional() })
+  .transform(({ periodNumber: _ignored, ...rest }) => rest)
+  .refine(...endsAfterStart);
 
 export const timetableQuerySchema = z.object({
   sectionId: objectId.optional(),

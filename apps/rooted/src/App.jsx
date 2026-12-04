@@ -53,6 +53,9 @@ import ClassesSectionsPage from './pages/academic/ClassesSectionsPage.jsx';
 import StudentsPage from './pages/academic/StudentsPage.jsx';
 import StudentDetailPage from './pages/academic/StudentDetailPage.jsx';
 import AttendancePage from './pages/academic/AttendancePage.jsx';
+import SessionsPage from './pages/academic/SessionsPage.jsx';
+import MarkSessionPage from './pages/academic/MarkSessionPage.jsx';
+import MySessionsPage from './pages/me/MySessionsPage.jsx';
 import AttendanceReportPage from './pages/academic/AttendanceReportPage.jsx';
 import GradesPage from './pages/academic/GradesPage.jsx';
 import GradeReportPage from './pages/academic/GradeReportPage.jsx';
@@ -355,6 +358,22 @@ function AppRoutes() {
             }
           />
           <Route
+            path="/academic/sessions"
+            element={
+              <RequirePermission permission="attendance:read">
+                <SessionsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/academic/sessions/:id/mark"
+            element={
+              <RequirePermission permission="attendance:write">
+                <MarkSessionPage />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/academic/attendance/report"
             element={
               <RequirePermission permission="attendance:read">
@@ -431,6 +450,14 @@ function AppRoutes() {
             element={
               <RequirePermission permission="self:attendance:read">
                 <MyAttendancePage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/me/sessions"
+            element={
+              <RequirePermission permission="self:attendance:read">
+                <MySessionsPage />
               </RequirePermission>
             }
           />

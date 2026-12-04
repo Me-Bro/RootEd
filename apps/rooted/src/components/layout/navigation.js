@@ -180,6 +180,14 @@ export function getNavGroups(t, orgType) {
           permission: 'self:seat:read',
           seatsOnly: true,
         },
+        // Coaching and tuition centers: dated lectures, marked one by one.
+        {
+          to: '/academic/sessions',
+          label: t('nav.sessions'),
+          icon: CalendarCheck,
+          permission: 'attendance:read',
+          coachingOnly: true,
+        },
         {
           to: '/academic/attendance',
           label: t('nav.attendance'),
@@ -224,6 +232,13 @@ export function getNavGroups(t, orgType) {
           label: t('nav.myTimetable'),
           icon: CalendarDays,
           permission: 'self:timetable:read',
+        },
+        {
+          to: '/me/sessions',
+          label: t('nav.mySessions'),
+          icon: CalendarCheck,
+          permission: 'self:attendance:read',
+          coachingOnly: true,
         },
         {
           to: '/me/attendance',
@@ -421,6 +436,7 @@ export function visibleNavGroups(t, user) {
               hasSeats(user?.orgType) ||
               (item.alsoCoaching && hasCoachingOrg(user?.orgType))
           )
+          .filter((item) => !item.coachingOnly || hasCoachingOrg(user?.orgType))
           .filter((item) => !hasSeats(user?.orgType) || !STUDY_CENTER_HIDDEN.has(item.to)),
       }))
       .filter((g) => g.items.length > 0)

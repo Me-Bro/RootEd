@@ -6,6 +6,8 @@ import { DOCUMENT_KINDS } from '@rooted/shared/schemas';
 import StudentSeatsPanel from '../../components/study/StudentSeatsPanel.jsx';
 import StudentFeeStructurePanel from '../../components/students/StudentFeeStructurePanel.jsx';
 import ExitRefundDialog from '../../components/fee/ExitRefundDialog.jsx';
+import MissedLecturesCard from '../../components/sessions/MissedLecturesCard.jsx';
+import { hasCoachingOrg } from '@rooted/shared/utils';
 import { useCentreProfile } from '../../hooks/useCentreProfile.js';
 import { useTranslation } from 'react-i18next';
 import api from '../../lib/api.js';
@@ -664,6 +666,12 @@ export default function StudentDetailPage() {
               {t('academic.studentDetail.attendanceHeading')}
             </h2>
             <AttendanceSummary studentId={id} />
+          </div>
+        )}
+        {hasCoachingOrg(user?.orgType) && permissions.includes('attendance:read') && (
+          <div className="rounded-lg border border-border p-4">
+            <h2 className="mb-3 text-sm font-semibold">{t('academic.sessions.missed.heading')}</h2>
+            <MissedLecturesCard studentId={id} />
           </div>
         )}
         {!seats && permissions.includes('grades:read') && (

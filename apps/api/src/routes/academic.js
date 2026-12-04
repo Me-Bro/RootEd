@@ -16,6 +16,7 @@ import {
   gradesSummaryQuerySchema,
   gradeLockSchema,
   timetableEntrySchema,
+  coachingTimetableEntrySchema,
   timetableQuerySchema,
   copyTimetableSchema,
   timetablePublishSchema,
@@ -113,6 +114,7 @@ import { renderReportCardPdf } from '../utils/reportCardLayouts.js';
 import { buildPreviewInput } from '../utils/reportCardPreview.js';
 import { loadReportCardLogo } from '../services/reportCardLogo.service.js';
 import { filterVisibleTimetableEntries } from '../utils/timetableVisibility.js';
+import { findSlotOverlap, OVERLAP_MESSAGES, periodNumberForStart } from '../utils/timeOverlap.js';
 import { auditLog } from '../services/audit.service.js';
 import { changedFields, redactFields } from '../utils/auditDiff.js';
 import { getSignedUrl, uploadBuffer } from '../services/storage.service.js';
@@ -1493,8 +1495,25 @@ router.patch('/enrollments/:id', requirePermission('students:write'), async (req
 
 // ── Timetable ─────────────────────────────────────────────────────────────────
 
-async function findTimetableConflicts(tenantId, entry, excludeId) {
+// A coaching batch has lectures at times, not periods: the body is validated without a
+// period number, which the service derives from the start time (utils/timeOverlap.js).
+// Schools keep the period-number contract unchanged.
+function validateTimetableEntry(req, res, next) {
+  const coaching = hasCoachingOrg(req.tenant?.orgType);
+  validate(coaching ? coachingTimetableEntrySchema : timetableEntrySchema)(req, res, (err) => {
+    if (!err && coaching) req.body.periodNumber = periodNumberForStart(req.body.startTime);
+    next(err);
+  });
+}
+
+async function findTimetableConflicts(tenantId, entry, excludeId, { coaching = false } = {}) {
   const { academicYearId, sectionId, teacherId, room, dayOfWeek, periodNumber } = entry;
+  if (coaching) {
+    // The unique indexes only catch equal period numbers; times can overlap without that.
+    const sameDay = await Timetable.find({ tenantId, academicYearId, dayOfWeek }).lean();
+    const kind = findSlotOverlap(sameDay, entry, { excludeId });
+    return kind ? OVERLAP_MESSAGES[kind] : null;
+  }
   const base = { tenantId, academicYearId, dayOfWeek, periodNumber };
   if (excludeId) base._id = { $ne: excludeId };
 
@@ -1660,11 +1679,13 @@ async function recordTeaching(entry) {
 router.post(
   '/timetable',
   requirePermission('tenant:admin'),
-  validate(timetableEntrySchema),
+  validateTimetableEntry,
   async (req, res, next) => {
     try {
       const tenantId = req.tenant._id;
-      const conflict = await findTimetableConflicts(tenantId, req.body);
+      const conflict = await findTimetableConflicts(tenantId, req.body, undefined, {
+        coaching: hasCoachingOrg(req.tenant.orgType),
+      });
       if (conflict) return res.status(409).json({ error: conflict });
 
       const entry = await Timetable.create({ tenantId, ...req.body });
@@ -1690,11 +1711,13 @@ router.post(
 router.put(
   '/timetable/:id',
   requirePermission('tenant:admin'),
-  validate(timetableEntrySchema),
+  validateTimetableEntry,
   async (req, res, next) => {
     try {
       const tenantId = req.tenant._id;
-      const conflict = await findTimetableConflicts(tenantId, req.body, req.params.id);
+      const conflict = await findTimetableConflicts(tenantId, req.body, req.params.id, {
+        coaching: hasCoachingOrg(req.tenant.orgType),
+      });
       if (conflict) return res.status(409).json({ error: conflict });
 
       const entry = await Timetable.findOneAndUpdate(
@@ -1825,6 +1848,9 @@ router.post(
             entityType: 'student',
             entityId,
             subjectId: normalizedSubjectId,
+            // A roll-call is never a lecture's record: keep it off the session records
+            // that share its subject and day (coaching sessions, TICKET-012).
+            sessionId: null,
           },
           update: {
             $set: {

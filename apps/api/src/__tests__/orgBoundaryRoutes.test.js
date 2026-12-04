@@ -51,10 +51,12 @@ const { default: walkInRouter } = await import('../routes/walkins.js');
 const { default: seatsRouter } = await import('../routes/seats.js');
 const { default: visitsRouter } = await import('../routes/visits.js');
 const { default: studentHistoryRouter } = await import('../routes/studentHistory.js');
+const { default: sessionsRouter } = await import('../routes/sessions.js');
 const { default: feeRouter } = await import('../routes/fee.js');
 const { default: expenseRouter } = await import('../routes/expense.js');
 const { requireSeatsOrg, rejectSeatsOrg } = await import('../middleware/requireSeatsOrg.js');
 const { requireCycleBilling } = await import('../middleware/requireCycleBilling.js');
+const { requireCoachingOrg } = await import('../middleware/requireCoachingOrg.js');
 const { signAccessToken, hashPassword } = await import('../services/auth.service.js');
 const { errorHandler } = await import('../middleware/errorHandler.js');
 
@@ -62,6 +64,9 @@ const { errorHandler } = await import('../middleware/errorHandler.js');
 const MOUNTS = [
   ['/me', meRouter],
   ['/academic', academicRouter],
+  // Before the study-center routers, as in app.js: their router-level gate answers any path
+  // that reaches them.
+  ['/academic', sessionsRouter],
   ['/academic', walkInRouter],
   ['/academic', seatsRouter],
   ['/academic', visitsRouter],
@@ -88,6 +93,7 @@ function discover(router, prefix) {
     if (routerGated || handles.includes(requireSeatsOrg)) gates.push('seats');
     if (handles.includes(rejectSeatsOrg)) gates.push('reject');
     if (handles.includes(requireCycleBilling)) gates.push('cycle');
+    if (handles.includes(requireCoachingOrg)) gates.push('coaching');
     for (const method of Object.keys(layer.route.methods)) {
       found.push({ key: `${method.toUpperCase()} ${prefix}${layer.route.path}`, gates });
     }
@@ -148,6 +154,22 @@ const CYCLE_BILLING_ROUTES = [
   'PUT /fee/students/:studentId/structure',
 ];
 const ROLL_CALL_ONLY_ROUTES = ['POST /academic/attendance'];
+// Coaching and tuition centers only (requireCoachingOrg): sessions and per-lecture attendance
+// (phase 3), and the exit refund (phase 2).
+const COACHING_ONLY_ROUTES = [
+  'GET /academic/attendance/missed',
+  'GET /academic/sessions',
+  'GET /academic/sessions/:id',
+  'GET /academic/sessions/workload',
+  'GET /fee/students/:studentId/exit-refund',
+  'GET /me/sessions',
+  'PATCH /academic/sessions/:id/cancel',
+  'POST /academic/sessions',
+  'POST /academic/sessions/:id/attendance',
+  'POST /academic/sessions/generate',
+  'POST /fee/students/:studentId/exit-refund',
+];
+const NON_COACHING_ORGS = ['school', 'college', 'study_center'];
 
 const tenants = {};
 const tokens = {};
@@ -254,6 +276,21 @@ describe('which routes carry a gate', () => {
     expect(gatedKeys('cycle')).toEqual(CYCLE_BILLING_ROUTES);
   });
 
+  test('the coaching-only routes are exactly the reviewed list', () => {
+    expect(gatedKeys('coaching')).toEqual(COACHING_ONLY_ROUTES);
+  });
+
+  test('every route of the sessions router carries the gate, so a new route cannot miss it', () => {
+    const routes = sessionsRouter.stack.filter((l) => l.route);
+    expect(routes.length).toBeGreaterThan(0);
+    for (const layer of routes) {
+      expect({
+        path: layer.route.path,
+        gated: layer.route.stack.some((l) => l.handle === requireCoachingOrg),
+      }).toEqual({ path: layer.route.path, gated: true });
+    }
+  });
+
   test('the roll-call-only routes are exactly the reviewed list', () => {
     expect(gatedKeys('reject')).toEqual(ROLL_CALL_ONLY_ROUTES);
   });
@@ -294,6 +331,24 @@ describe('seats-only routes', () => {
     async (key) => {
       const res = await call(key, 'study_center');
       expect(res.body.error).not.toBe(GATE_MESSAGE);
+    }
+  );
+});
+
+describe('coaching-only routes', () => {
+  test.each(COACHING_ONLY_ROUTES.map((key) => [key]))(
+    '%s is refused for school, college and study center, open to a coaching center',
+    async (key) => {
+      for (const orgType of NON_COACHING_ORGS) {
+        const res = await call(key, orgType);
+        expect({ orgType, status: res.status, error: res.body.error }).toEqual({
+          orgType,
+          status: 403,
+          error: GATE_MESSAGE,
+        });
+      }
+      const centre = await call(key, 'coaching_tuition_center');
+      expect(centre.body.error).not.toBe(GATE_MESSAGE);
     }
   );
 });
