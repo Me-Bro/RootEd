@@ -2866,6 +2866,23 @@ async function run() {
         { $set: { teacherId: users.coachingTeacher._id } },
         { upsert: true }
       );
+      // The teacher pickers (timetable, subjects) list StaffMember rows with a login, so the
+      // centre's teacher needs one or every lecture dialog offers nobody.
+      await StaffMember.updateOne(
+        { tenantId: centreId, employeeId: 'EMP-COACH-001' },
+        {
+          $setOnInsert: {
+            userId: users.coachingTeacher._id,
+            firstName: 'Priya',
+            lastName: 'Verma',
+            designation: 'Teacher',
+            department: 'Academics',
+            employmentStatus: 'active',
+            joiningDate: new Date('2024-06-01'),
+          },
+        },
+        { upsert: true }
+      );
     }
 
     // Fees (TICKET-012 phase 2). Dates are relative to the seeding day (the centre's IST day),
