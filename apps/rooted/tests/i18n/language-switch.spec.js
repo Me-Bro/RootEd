@@ -12,7 +12,9 @@ test.use({ storageState: { cookies: [], origins: [] } });
 // English-only for now, so the switcher is verified against the form.
 test.describe('Language switch', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/login');
+    // `/` is the same page without the dialog; /login opens the dialog by itself, and its
+    // overlay would block the language switcher.
+    await page.goto('/');
   });
 
   test('switching to Hindi translates the login form', async ({ page }) => {

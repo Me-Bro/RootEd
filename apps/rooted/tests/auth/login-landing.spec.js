@@ -29,14 +29,20 @@ test.describe('Login landing page — desktop', () => {
     await page.goto('/login');
   });
 
+  test('/login opens the sign-in dialog by itself', async ({ page }) => {
+    await expect(page.getByRole('dialog', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/login/);
+  });
+
   test('renders the landing UI, with no form visible until asked', async ({ page }) => {
-    // trackConsoleErrors has to be attached before the navigation it audits,
-    // and beforeEach has already navigated — so reload with the listeners on.
+    // `/` is the same page without the dialog open (`/login` opens it by itself, so the
+    // page behind it is hidden from the accessibility tree). trackConsoleErrors has to be
+    // attached before the navigation it audits, and beforeEach has already navigated.
     const errors = trackConsoleErrors(page);
-    await page.reload();
+    await page.goto('/');
     await page.waitForLoadState('networkidle');
 
-    await expect(page).toHaveURL(/\/login/);
+    await expect(page).toHaveURL(/\/$/);
     // getByRole excludes display:none subtrees from the accessibility tree,
     // so this also proves only one <h1> (desktop or mobile, not both) is
     // exposed at a time — the dual-tree responsive split isn't doubling up.
@@ -45,7 +51,7 @@ test.describe('Login landing page — desktop', () => {
 
     // The form is behind the dialog, not on the page itself.
     await expect(page.getByRole('dialog')).not.toBeVisible();
-    await expect(page.getByLabel('Password')).not.toBeVisible();
+    await expect(page.getByLabel('Password', { exact: true })).not.toBeVisible();
 
     // /auth/refresh 401s for every anonymous page load (AuthContext's mount
     // effect) — expected, not a bug; every other console/page/network error
@@ -54,6 +60,7 @@ test.describe('Login landing page — desktop', () => {
   });
 
   test('"Get started free" navigates to registration', async ({ page }) => {
+    await page.goto('/'); // /login opens the dialog, whose overlay blocks the nav
     await page.locator('.lp-nav').getByRole('button', { name: 'Get started free' }).click();
     await expect(page).toHaveURL(/\/register/);
   });
@@ -67,15 +74,15 @@ test.describe('Login landing page — desktop', () => {
   test('"Log in" opens the form in a dialog, without leaving /login', async ({ page }) => {
     const dialog = await openLoginDialog(page);
     await expect(dialog.getByLabel('Email')).toBeVisible();
-    await expect(dialog.getByLabel('Password')).toBeVisible();
+    await expect(dialog.getByLabel('Password', { exact: true })).toBeVisible();
     await expect(page).toHaveURL(/\/login/);
   });
 
   test('logging in through the dialog redirects to /dashboard', async ({ page }) => {
     const dialog = await openLoginDialog(page);
     await dialog.getByLabel('Email').fill(TEST_USERS.tenant_admin.email);
-    await dialog.getByLabel('Password').fill(TEST_USERS.tenant_admin.password);
-    await dialog.getByRole('button', { name: 'Sign in' }).click();
+    await dialog.getByLabel('Password', { exact: true }).fill(TEST_USERS.tenant_admin.password);
+    await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
 
     await page.waitForURL('**/dashboard', { timeout: 15_000 });
     await expect(page).toHaveURL(/\/dashboard/);
@@ -86,8 +93,8 @@ test.describe('Login landing page — desktop', () => {
   }) => {
     let dialog = await openLoginDialog(page);
     await dialog.getByLabel('Email').fill(TEST_USERS.tenant_admin.email);
-    await dialog.getByLabel('Password').fill('WrongPassword999!');
-    await dialog.getByRole('button', { name: 'Sign in' }).click();
+    await dialog.getByLabel('Password', { exact: true }).fill('WrongPassword999!');
+    await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(dialog.getByText(/invalid credentials/i)).toBeVisible({ timeout: 8_000 });
 
     // Close without fixing it (Escape), then reopen.
@@ -97,7 +104,7 @@ test.describe('Login landing page — desktop', () => {
     dialog = await openLoginDialog(page);
     await expect(dialog.getByText(/invalid credentials/i)).not.toBeVisible();
     await expect(dialog.getByLabel('Email')).toHaveValue('');
-    await expect(dialog.getByLabel('Password')).toHaveValue('');
+    await expect(dialog.getByLabel('Password', { exact: true })).toHaveValue('');
   });
 
   test('clicking the backdrop closes the dialog', async ({ page }) => {
@@ -119,6 +126,7 @@ test.describe('Login landing page — desktop', () => {
   });
 
   test('in-page nav anchors scroll to their section', async ({ page }) => {
+    await page.goto('/'); // /login opens the dialog, whose overlay blocks the nav
     await page.locator('.lp-nav').getByRole('link', { name: 'Security' }).click();
     await expect(page.locator('#security')).toBeInViewport();
   });
@@ -155,7 +163,7 @@ test.describe('Login landing page — translation', () => {
 
   async function gotoIn(page, lang) {
     await page.addInitScript((l) => localStorage.setItem('app-lang', l), lang);
-    await page.goto('/login');
+    await page.goto('/'); // /login opens the sign-in dialog, which hides the page behind it
     await page.locator('.lp-nav').waitFor({ state: 'visible' });
   }
 

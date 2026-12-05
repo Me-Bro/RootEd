@@ -50,8 +50,8 @@ test.describe('Registration', () => {
     await page.goto('/login');
     const dialog = await openLoginDialog(page);
     await dialog.getByLabel('Email').fill(`${id}@school.edu`);
-    await dialog.getByLabel('Password').fill('password123');
-    await dialog.getByRole('button', { name: 'Sign in' }).click();
+    await dialog.getByLabel('Password', { exact: true }).fill('password123');
+    await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
 
     await expect(dialog.getByText(/verify your email/i)).toBeVisible({ timeout: 10_000 });
     await expect(page).toHaveURL(/\/login/);
