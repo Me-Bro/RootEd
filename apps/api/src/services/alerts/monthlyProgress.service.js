@@ -8,7 +8,7 @@ import { dayStringInTz } from '../../utils/dayKey.js';
 import { localHour, REMINDER_HOUR } from '../../utils/feeReminders.js';
 import { buildMonthlyProgress, monthBounds, previousMonth } from '../../utils/monthlyProgress.js';
 import { logger } from '../../utils/logger.js';
-import { sendAlert } from './index.js';
+import { sendAlert, prefetchRecipients } from './index.js';
 
 // The monthly progress note of a tuition centre (TICKET-012 R40, OQ5). It runs inside the fee
 // reminder worker's hourly tick (no 13th worker): at the centre's own 09:00 on the 1st, for
@@ -60,6 +60,8 @@ async function noteTenant(tenant, now) {
     });
   }
 
+  const prefetched = await prefetchRecipients(students);
+  const budget = {};
   let sent = 0;
   let failed = 0;
   for (const student of students) {
@@ -71,13 +73,16 @@ async function noteTenant(tenant, now) {
     });
     // Nothing measured: there is nothing to tell a parent.
     if (payload.attendancePct == null && !payload.latestTest) continue;
-    const { status } = await sendAlert({
-      tenant,
-      student,
-      kind: 'progress',
-      payload,
-      dedupeKey: alertKey('progress', { studentId: id, month }),
-    });
+    const { status } = await sendAlert(
+      {
+        tenant,
+        student,
+        kind: 'progress',
+        payload,
+        dedupeKey: alertKey('progress', { studentId: id, month }),
+      },
+      { prefetched, budget }
+    );
     if (status === 'sent') sent += 1;
     else if (status === 'failed') failed += 1;
   }

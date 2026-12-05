@@ -51,6 +51,36 @@ async function bouncedAmong(emails) {
   return new Set(rows.map((r) => r.email.trim().toLowerCase()));
 }
 
+const lower = (email) => String(email).trim().toLowerCase();
+
+/**
+ * The recipient lookups for a whole run in two reads, for a loop that alerts many learners
+ * (fee reminders, the monthly note): every learner's login address, and which of all the
+ * candidate addresses the provider marked bounced. Pass the result to `sendAlert` as
+ * `prefetched`; without it sendAlert looks up one learner at a time, as the hooks need.
+ */
+export async function prefetchRecipients(students) {
+  const userIds = [
+    ...new Set(
+      students
+        .map((s) => s.userId)
+        .filter(Boolean)
+        .map(String)
+    ),
+  ];
+  const users = userIds.length ? await User.find({ _id: { $in: userIds } }, 'email').lean() : [];
+  const logins = new Map(users.map((u) => [String(u._id), u.email]));
+  const candidates = new Set();
+  for (const student of students) {
+    for (const contact of student.parentContacts ?? []) {
+      if (contact?.email?.trim()) candidates.add(lower(contact.email));
+    }
+    const login = logins.get(String(student.userId));
+    if (login?.trim()) candidates.add(lower(login));
+  }
+  return { logins, bounced: await bouncedAmong([...candidates]) };
+}
+
 /**
  * Tells one learner's parents (email) and the learner's login (in-app) about one event.
  * Resolves who may be told (switch, opt-out, bounce), builds the message, claims the dedupe
@@ -61,7 +91,7 @@ async function bouncedAmong(emails) {
  */
 export async function sendAlert(
   { tenant, tenantId, student, studentId, kind, payload, dedupeKey, claim, release },
-  { adapters = DEFAULT_ADAPTERS } = {}
+  { adapters = DEFAULT_ADAPTERS, prefetched, budget } = {}
 ) {
   try {
     const centre = tenant ?? (await Tenant.findById(tenantId).lean());
@@ -71,14 +101,18 @@ export async function sendAlert(
       student ?? (await Student.findOne({ _id: studentId, tenantId: centre._id }).lean());
     if (!learner) return { status: 'not_found' };
 
-    const login = learner.userId ? await User.findById(learner.userId, 'email').lean() : null;
-    const candidates = resolveRecipients({ kind, student: learner, loginEmail: login?.email });
+    const loginEmail = prefetched
+      ? prefetched.logins.get(String(learner.userId))
+      : learner.userId
+        ? (await User.findById(learner.userId, 'email').lean())?.email
+        : undefined;
+    const candidates = resolveRecipients({ kind, student: learner, loginEmail });
     if (candidates.skip === 'opted_out') return { status: 'opted_out' };
     const { emails } = resolveRecipients({
       kind,
       student: learner,
-      loginEmail: login?.email,
-      bounced: await bouncedAmong(candidates.emails),
+      loginEmail,
+      bounced: prefetched?.bounced ?? (await bouncedAmong(candidates.emails)),
     });
     // A learner with a login but no address is still told in-app.
     if (!emails.length && !learner.userId) return { status: 'no_recipient' };
@@ -97,7 +131,7 @@ export async function sendAlert(
       if (!first) return { status: 'duplicate' };
     }
 
-    const ctx = { tenant: centre, student: learner, kind, payload, emails, message };
+    const ctx = { tenant: centre, student: learner, kind, payload, emails, message, budget };
     const out = { status: 'sent' };
     const results = [];
     for (const adapter of adapters) {

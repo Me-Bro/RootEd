@@ -26,7 +26,7 @@ const { Student } = await import('../models/Student.js');
 const { User } = await import('../models/User.js');
 const { Notification } = await import('../models/Notification.js');
 const { AlertLog } = await import('../models/AlertLog.js');
-const { sendAlert, enqueueAlert } = await import('../services/alerts/index.js');
+const { sendAlert, enqueueAlert, prefetchRecipients } = await import('../services/alerts/index.js');
 
 let mongod;
 let n = 0;
@@ -343,6 +343,82 @@ describe('sendAlert when nothing could be delivered', () => {
     );
     expect(out).toMatchObject({ status: 'failed', retryable: true });
     expect(await AlertLog.countDocuments({ tenantId: tenant._id, key })).toBe(1);
+  });
+});
+
+describe('prefetched recipients and a shared email budget', () => {
+  test('prefetched lookups give the same recipients as the per-learner lookups, bounces included', async () => {
+    const tenant = await centre();
+    const bounced = await learner(tenant, {
+      emails: ['dead-prefetch@example.com', 'ok@example.com'],
+      withLogin: false,
+    });
+    await User.create({
+      email: 'dead-prefetch@example.com',
+      username: 'dead-prefetch-parent',
+      usernameLower: 'dead-prefetch-parent',
+      passwordHash: 'x'.repeat(20),
+      emailVerified: true,
+      status: 'active',
+      emailBouncedAt: new Date(),
+      emailBounceReason: 'hard',
+    });
+    const withLogin = await learner(tenant, { emails: ['ok2@example.com'] });
+    await User.updateOne(
+      { _id: withLogin.userId },
+      { $set: { emailBouncedAt: new Date(), emailBounceReason: 'hard' } }
+    );
+    const kind = { kind: 'fee', payload: { feeKind: 'due_soon', amount: 1, dueDay: '2026-03-02' } };
+
+    const plain = [];
+    for (const student of [bounced, withLogin]) {
+      sendEmail.mockClear();
+      await sendAlert({ tenant, student, ...kind });
+      plain.push(sendEmail.mock.calls.map(([m]) => m.to).sort());
+    }
+
+    const prefetched = await prefetchRecipients([bounced, withLogin]);
+    const fast = [];
+    for (const student of [bounced, withLogin]) {
+      sendEmail.mockClear();
+      await sendAlert({ tenant, student, ...kind }, { prefetched });
+      fast.push(sendEmail.mock.calls.map(([m]) => m.to).sort());
+    }
+    expect(plain[0]).toEqual(['ok@example.com']); // the bounced parent address is dropped
+    expect(fast).toEqual(plain);
+  });
+
+  test('prefetching reads logins and bounces once, however many learners', async () => {
+    const tenant = await centre();
+    const students = [];
+    for (let i = 0; i < 12; i += 1) students.push(await learner(tenant));
+    const byId = jest.spyOn(User, 'findById');
+    const many = jest.spyOn(User, 'find');
+    const prefetched = await prefetchRecipients(students);
+    expect(many).toHaveBeenCalledTimes(2); // logins, then bounces
+    for (const student of students) {
+      await sendAlert({ tenant, student, ...absence() }, { prefetched });
+    }
+    expect(byId).not.toHaveBeenCalled();
+    expect(many).toHaveBeenCalledTimes(2);
+    byId.mockRestore();
+    many.mockRestore();
+  });
+
+  test('one budget is read once and counted down across learners', async () => {
+    const tenant = await centre();
+    const a = await learner(tenant, {
+      emails: ['a1@example.com', 'a2@example.com'],
+      withLogin: false,
+    });
+    const b = await learner(tenant, { emails: ['b1@example.com'], withLogin: false });
+    emailsLeftToday.mockResolvedValue(2);
+    const budget = {};
+    await sendAlert({ tenant, student: a, ...absence() }, { budget });
+    await sendAlert({ tenant, student: b, ...absence() }, { budget });
+    expect(emailsLeftToday).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledTimes(2); // a's two; b hit the limit
+    expect(recordSkippedEmail).toHaveBeenCalledTimes(1);
   });
 });
 

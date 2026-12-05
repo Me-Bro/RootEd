@@ -210,6 +210,19 @@ test('a send that reached nobody never throws, is counted failed, and the next t
   });
 });
 
+test('a run of many reminders looks recipients up once, not once per learner', async () => {
+  const c = await centre();
+  for (let i = 0; i < 10; i += 1) await learner(c, { dueInDays: 3, withLogin: true });
+  const byId = jest.spyOn(User, 'findById');
+  const many = jest.spyOn(User, 'find');
+  const out = await remindTenant(c.tenant, { now: NOW });
+  expect(out).toMatchObject({ selected: 10, sent: 10 });
+  expect(byId).not.toHaveBeenCalled();
+  expect(many).toHaveBeenCalledTimes(2); // every login, then the bounce flags
+  byId.mockRestore();
+  many.mockRestore();
+});
+
 test('the hourly run sends only for centres whose own clock says 09:00', async () => {
   const kolkata = await centre({ timezone: 'Asia/Kolkata' });
   const newYork = await centre({ timezone: 'America/New_York' });

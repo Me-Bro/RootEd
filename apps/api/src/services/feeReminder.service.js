@@ -2,7 +2,7 @@ import { redis } from '../config/redis.js';
 import { Tenant } from '../models/Tenant.js';
 import { Student } from '../models/Student.js';
 import { FeeAssignment } from '../models/FeeAssignment.js';
-import { sendAlert } from './alerts/index.js';
+import { sendAlert, prefetchRecipients } from './alerts/index.js';
 import { withBalances } from './fee.service.js';
 import { dayStringInTz } from '../utils/dayKey.js';
 import { logger } from '../utils/logger.js';
@@ -62,20 +62,27 @@ export async function remindTenant(
   const due = selectReminders({ assignments: withStudent, today });
   counts.selected = due.length;
 
+  // One lookup of logins and bounces and one read of the day's email count for the whole run.
+  const prefetched = await prefetchRecipients(students);
+  const budget = {};
+
   for (const reminder of due) {
     if (counts.sent >= limit) {
       counts.capped += 1;
       continue;
     }
-    const { status } = await sendAlert({
-      tenant,
-      student: byId.get(String(reminder.studentId)),
-      kind: 'fee',
-      payload: { feeKind: reminder.kind, amount: reminder.amount, dueDay: reminder.dueDay },
-      dedupeKey: reminder.key,
-      claim: claimReminder,
-      release: releaseReminder,
-    });
+    const { status } = await sendAlert(
+      {
+        tenant,
+        student: byId.get(String(reminder.studentId)),
+        kind: 'fee',
+        payload: { feeKind: reminder.kind, amount: reminder.amount, dueDay: reminder.dueDay },
+        dedupeKey: reminder.key,
+        claim: claimReminder,
+        release: releaseReminder,
+      },
+      { prefetched, budget }
+    );
     // Nobody to tell (or an opted-out learner) is counted, not claimed.
     if (status === 'no_recipient' || status === 'opted_out') counts.noRecipient += 1;
     else if (status === 'duplicate') counts.duplicate += 1;
