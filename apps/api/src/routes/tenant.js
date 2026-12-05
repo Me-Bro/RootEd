@@ -796,6 +796,7 @@ router.post(
         firstName,
         lastName,
         roleIds,
+        sendEmail: true,
       });
       if (!user) throw new AppError(`Could not add this person: ${reason}`, 409);
 

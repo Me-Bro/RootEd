@@ -277,6 +277,7 @@ export async function provisionStaffAccount({
   firstName,
   lastName,
   roleIds,
+  sendEmail = false,
   enqueue = queueEmail,
 }) {
   const gate = (await blockedBySuspension(tenant, email)) ?? (await emailDomainProblem(email));
@@ -290,7 +291,8 @@ export async function provisionStaffAccount({
   if (existing) return { user: null, reason: 'that person is already a member' };
 
   await ensureMembership(tenant, user, roleIds);
-  await sendClaimEmail({ tenant, user, email, enqueue });
+  // Off by default, like a student's login: an administrator sends the link when ready.
+  if (sendEmail) await sendClaimEmail({ tenant, user, email, enqueue });
   return { user, reason: null };
 }
 

@@ -295,17 +295,37 @@ function LoginPanel({ staff }) {
     mutationFn: () => api.post(`/staff/members/${staff._id}/login`, { roleIds: [chosen] }),
     onSuccess: ({ data }) => {
       setError('');
-      setMessage(t(data.mailed ? 'staff.detail.loginSent' : 'staff.detail.loginGiven'));
+      setMessage(t(data.pending ? 'staff.detail.loginCreated' : 'staff.detail.loginGiven'));
       queryClient.invalidateQueries({ queryKey: ['staff-member', staff._id] });
       queryClient.invalidateQueries({ queryKey: ['staff-members'] });
     },
     onError: (err) => setError(err.response?.data?.error || t('staff.detail.loginFailed')),
   });
 
+  const sendLink = useMutation({
+    mutationFn: () => api.post(`/staff/members/${staff._id}/login/send`),
+    onSuccess: () => {
+      setError('');
+      setMessage(t('staff.detail.loginSent'));
+    },
+    onError: (err) => setError(err.response?.data?.error || t('staff.detail.sendFailed')),
+  });
+  const canSend = perms.includes('staff:write');
+
   return (
     <div className="flex flex-col gap-2">
-      <div>
+      <div className="flex flex-wrap items-center gap-2">
         <LoginBadge state={staff.login} />
+        {staff.login === 'pending' && canSend && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={sendLink.isPending}
+            onClick={() => sendLink.mutate()}
+          >
+            {t('staff.detail.sendLoginEmail')}
+          </Button>
+        )}
       </div>
       {staff.login === 'none' &&
         (canAssignRole ? (

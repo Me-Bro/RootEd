@@ -45,6 +45,7 @@ import {
   provisionStaffUser,
   provisionStaffLogin,
   giveStaffLogin,
+  sendStaffLoginLink,
   staffLoginStates,
   assertStaffMemberNotLinked,
   setStaffAccessStatus,
@@ -314,7 +315,7 @@ router.post(
 
       const staff = await StaffMember.findOne({ _id: req.params.id, tenantId }, 'userId').lean();
       if (!staff) throw new AppError('Not found', 404);
-      const mailed = await giveStaffLogin({ tenant: req.tenant, staff, roleIds });
+      const pending = await giveStaffLogin({ tenant: req.tenant, staff, roleIds });
 
       await auditLog({
         actorId: req.user.sub,
@@ -325,12 +326,35 @@ router.post(
         ip: req.ip,
       });
 
-      res.status(201).json({ mailed });
+      res.status(201).json({ pending });
     } catch (err) {
       next(err);
     }
   }
 );
+
+// The administrator's explicit "send the login email" for a pending login.
+router.post('/members/:id/login/send', requirePermission('staff:write'), async (req, res, next) => {
+  try {
+    const tenantId = req.tenant._id;
+    const staff = await StaffMember.findOne({ _id: req.params.id, tenantId }, 'userId').lean();
+    if (!staff) throw new AppError('Not found', 404);
+    const sent = await sendStaffLoginLink({ tenant: req.tenant, staff });
+    if (!sent) throw new AppError('This person has already set a password', 409);
+
+    await auditLog({
+      actorId: req.user.sub,
+      tenantId: tenantId.toString(),
+      action: 'staff.login_link_sent',
+      target: { model: 'StaffMember', id: req.params.id },
+      ip: req.ip,
+    });
+
+    res.json({ message: 'Link sent' });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.patch(
   '/members/:id',
