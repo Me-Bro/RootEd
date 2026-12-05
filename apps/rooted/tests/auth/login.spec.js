@@ -17,34 +17,34 @@ test.describe('Login', () => {
 
   test('renders login form', async () => {
     await expect(dialog.getByLabel('Email')).toBeVisible();
-    await expect(dialog.getByLabel('Password')).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    await expect(dialog.getByLabel('Password', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   });
 
   test('valid credentials → redirect to /dashboard', async ({ page }) => {
     await dialog.getByLabel('Email').fill(TEST_USERS.super_admin.email);
-    await dialog.getByLabel('Password').fill(TEST_USERS.super_admin.password);
-    await dialog.getByRole('button', { name: 'Sign in' }).click();
+    await dialog.getByLabel('Password', { exact: true }).fill(TEST_USERS.super_admin.password);
+    await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.waitForURL('**/dashboard', { timeout: 15_000 });
     await expect(page).toHaveURL(/\/dashboard/);
   });
 
   test('invalid password → shows error', async () => {
     await dialog.getByLabel('Email').fill(TEST_USERS.super_admin.email);
-    await dialog.getByLabel('Password').fill('WrongPassword999!');
-    await dialog.getByRole('button', { name: 'Sign in' }).click();
+    await dialog.getByLabel('Password', { exact: true }).fill('WrongPassword999!');
+    await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(dialog.getByText(/invalid credentials/i)).toBeVisible({ timeout: 8_000 });
   });
 
   test('wrong email → shows error', async () => {
     await dialog.getByLabel('Email').fill('nobody@nowhere.invalid');
-    await dialog.getByLabel('Password').fill('SomePassword123!');
-    await dialog.getByRole('button', { name: 'Sign in' }).click();
+    await dialog.getByLabel('Password', { exact: true }).fill('SomePassword123!');
+    await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(dialog.getByText(/invalid credentials/i)).toBeVisible({ timeout: 8_000 });
   });
 
   test('empty form → HTML5 required validation prevents submit', async ({ page }) => {
-    await dialog.getByRole('button', { name: 'Sign in' }).click();
+    await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
     // Still on /login with the dialog open — no redirect
     await expect(page).toHaveURL(/\/login/);
     await expect(dialog).toBeVisible();
@@ -52,8 +52,8 @@ test.describe('Login', () => {
 
   test('tenant_admin login → redirect to /dashboard', async ({ page }) => {
     await dialog.getByLabel('Email').fill(TEST_USERS.tenant_admin.email);
-    await dialog.getByLabel('Password').fill(TEST_USERS.tenant_admin.password);
-    await dialog.getByRole('button', { name: 'Sign in' }).click();
+    await dialog.getByLabel('Password', { exact: true }).fill(TEST_USERS.tenant_admin.password);
+    await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.waitForURL('**/dashboard', { timeout: 15_000 });
     await expect(page).toHaveURL(/\/dashboard/);
   });
@@ -63,9 +63,20 @@ test.describe('Authenticated redirect', () => {
   // Use tenant_admin state to verify already-authenticated users skip login
   test.use({ storageState: 'tests/fixtures/.auth/tenant_admin.json' });
 
-  test('visiting /login redirects to /dashboard when already authed', async ({ page }) => {
+  test('visiting /login while authed shows Dashboard and Log out, without a redirect', async ({
+    page,
+  }) => {
+    // The landing page never auto-redirects (HomePage.jsx): a signed-in visitor sees
+    // "Dashboard"/"Log out" in place of "Log in"/"Get started free", and /login does not
+    // open the sign-in dialog for them.
     await page.goto('/login');
-    // AuthContext refreshes token on mount and redirects if already logged in
+    const nav = page.locator('.lp-nav');
+    await expect(nav.getByRole('button', { name: 'Dashboard' })).toBeVisible({ timeout: 15_000 });
+    await expect(nav.getByRole('button', { name: 'Log out' })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/login/);
+
+    await nav.getByRole('button', { name: 'Dashboard' }).click();
     await page.waitForURL('**/dashboard', { timeout: 15_000 });
     await expect(page).toHaveURL(/\/dashboard/);
   });

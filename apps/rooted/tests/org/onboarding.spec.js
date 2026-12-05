@@ -17,8 +17,8 @@ async function signInWithNoOrg(page, who = 'noOrg') {
   await page.goto('/login');
   const dialog = await openLoginDialog(page);
   await dialog.getByLabel('Email').fill(user.email);
-  await dialog.getByLabel('Password').fill(user.password);
-  await dialog.getByRole('button', { name: 'Sign in' }).click();
+  await dialog.getByLabel('Password', { exact: true }).fill(user.password);
+  await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
 test.describe('Onboarding', () => {

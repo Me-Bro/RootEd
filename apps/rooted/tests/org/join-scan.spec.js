@@ -8,8 +8,11 @@ async function signInWithNoOrg(page) {
   await page.goto('/login');
   const dialog = await openLoginDialog(page);
   await dialog.getByLabel('Email').fill(user.email);
-  await dialog.getByLabel('Password').fill(user.password);
-  await dialog.getByRole('button', { name: 'Sign in' }).click();
+  await dialog.getByLabel('Password', { exact: true }).fill(user.password);
+  await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
+  // Wait for the sign-in to land (a user in no org goes to onboarding) before navigating,
+  // or the next goto aborts the login request in flight.
+  await page.waitForURL('**/onboarding', { timeout: 15_000 });
 }
 
 test.describe('Join an organization: QR', () => {

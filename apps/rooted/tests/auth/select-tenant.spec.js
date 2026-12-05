@@ -13,8 +13,8 @@ test.describe('General-portal login — tenant picker', () => {
     // /login shows the landing page UI; sign-in lives in a dialog.
     const dialog = await openLoginDialog(page);
     await dialog.getByLabel('Email').fill(TEST_USERS.multiTenant.email);
-    await dialog.getByLabel('Password').fill(TEST_USERS.multiTenant.password);
-    await dialog.getByRole('button', { name: 'Sign in' }).click();
+    await dialog.getByLabel('Password', { exact: true }).fill(TEST_USERS.multiTenant.password);
+    await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
 
     await page.waitForURL('**/select-tenant', { timeout: 15_000 });
 
@@ -41,8 +41,8 @@ test.describe('General-portal login — tenant picker', () => {
   test('the picker survives a reload', async ({ page }) => {
     const dialog = await openLoginDialog(page);
     await dialog.getByLabel('Email').fill(TEST_USERS.multiTenant.email);
-    await dialog.getByLabel('Password').fill(TEST_USERS.multiTenant.password);
-    await dialog.getByRole('button', { name: 'Sign in' }).click();
+    await dialog.getByLabel('Password', { exact: true }).fill(TEST_USERS.multiTenant.password);
+    await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.waitForURL('**/select-tenant', { timeout: 15_000 });
 
     // Regression: the org list used to live only in AuthContext state, set by
