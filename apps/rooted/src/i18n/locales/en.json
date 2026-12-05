@@ -1882,7 +1882,9 @@
       "confirm": "Refund and end enrolment",
       "confirming": "Refunding…",
       "done": "Refund recorded and the learner has left the batch.",
-      "failed": "Could not record the refund."
+      "failed": "Could not record the refund.",
+      "pending": "This refund was partly applied earlier. Finish it now: nothing already refunded will be refunded again.",
+      "finish": "Finish refund"
     }
   },
   "expense": {

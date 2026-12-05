@@ -26,7 +26,7 @@ const { Student } = await import('../models/Student.js');
 const { User } = await import('../models/User.js');
 const { Notification } = await import('../models/Notification.js');
 const { AlertLog } = await import('../models/AlertLog.js');
-const { sendAlert, enqueueAlert } = await import('../services/alerts/index.js');
+const { sendAlert, enqueueAlert, prefetchRecipients } = await import('../services/alerts/index.js');
 
 let mongod;
 let n = 0;
@@ -272,6 +272,156 @@ describe('sendAlert', () => {
   });
 });
 
+describe('sendAlert when nothing could be delivered', () => {
+  const broken = {
+    name: 'broken',
+    deliver: async () => {
+      throw new Error('provider down');
+    },
+  };
+
+  test('every channel down: failed and retryable, and the claim is released so a retry sends', async () => {
+    const tenant = await centre();
+    const student = await learner(tenant);
+    const args = { tenant, student, ...absence(), dedupeKey: `absence:down:${student._id}` };
+    const first = await sendAlert(args, { adapters: [broken] });
+    expect(first).toMatchObject({ status: 'failed', retryable: true });
+    expect(await AlertLog.countDocuments({ tenantId: tenant._id })).toBe(0);
+    expect((await sendAlert(args)).status).toBe('sent');
+    expect(await AlertLog.countDocuments({ tenantId: tenant._id })).toBe(1);
+  });
+
+  test('a learner with no login whose email fails is a failed alert, not a sent one', async () => {
+    const tenant = await centre();
+    const student = await learner(tenant, { withLogin: false });
+    sendEmail.mockRejectedValue(new Error('smtp down'));
+    const args = { tenant, student, ...absence(), dedupeKey: `absence:nologin:${student._id}` };
+    expect(await sendAlert(args)).toMatchObject({ status: 'failed', retryable: true });
+    expect(await AlertLog.countDocuments({ tenantId: tenant._id })).toBe(0);
+  });
+
+  test('one channel delivering keeps the claim and is not retried', async () => {
+    const tenant = await centre();
+    const student = await learner(tenant);
+    sendEmail.mockRejectedValue(new Error('smtp down'));
+    const args = { tenant, student, ...absence(), dedupeKey: `absence:half:${student._id}` };
+    const out = await sendAlert(args); // the in-app notice lands
+    expect(out.status).toBe('sent');
+    expect(out.retryable).toBeUndefined();
+    expect(await AlertLog.countDocuments({ tenantId: tenant._id })).toBe(1);
+  });
+
+  test('the daily limit is a skip, not a failure: the claim stays and nothing loops', async () => {
+    const tenant = await centre();
+    const student = await learner(tenant, { withLogin: false });
+    emailsLeftToday.mockResolvedValue(0);
+    const args = { tenant, student, ...absence(), dedupeKey: `absence:limit:${student._id}` };
+    const out = await sendAlert(args);
+    expect(out.status).toBe('sent');
+    expect(out.retryable).toBeUndefined();
+    expect(await AlertLog.countDocuments({ tenantId: tenant._id })).toBe(1);
+  });
+
+  test('a custom claim is released through the release the caller passes', async () => {
+    const tenant = await centre();
+    const student = await learner(tenant);
+    const claim = jest.fn().mockResolvedValue(true);
+    const release = jest.fn().mockResolvedValue(undefined);
+    const args = { tenant, student, ...absence(), dedupeKey: 'fee-reminder:y', claim, release };
+    expect(await sendAlert(args, { adapters: [broken] })).toMatchObject({ status: 'failed' });
+    expect(release).toHaveBeenCalledWith('fee-reminder:y');
+  });
+
+  test('claim: false (the queued job) is failed and retryable but never releases the key itself', async () => {
+    const tenant = await centre();
+    const student = await learner(tenant);
+    const key = `absence:queued:${student._id}`;
+    await AlertLog.create({ tenantId: tenant._id, key, kind: 'absence' });
+    const out = await sendAlert(
+      { tenant, student, ...absence(), dedupeKey: key, claim: false },
+      { adapters: [broken] }
+    );
+    expect(out).toMatchObject({ status: 'failed', retryable: true });
+    expect(await AlertLog.countDocuments({ tenantId: tenant._id, key })).toBe(1);
+  });
+});
+
+describe('prefetched recipients and a shared email budget', () => {
+  test('prefetched lookups give the same recipients as the per-learner lookups, bounces included', async () => {
+    const tenant = await centre();
+    const bounced = await learner(tenant, {
+      emails: ['dead-prefetch@example.com', 'ok@example.com'],
+      withLogin: false,
+    });
+    await User.create({
+      email: 'dead-prefetch@example.com',
+      username: 'dead-prefetch-parent',
+      usernameLower: 'dead-prefetch-parent',
+      passwordHash: 'x'.repeat(20),
+      emailVerified: true,
+      status: 'active',
+      emailBouncedAt: new Date(),
+      emailBounceReason: 'hard',
+    });
+    const withLogin = await learner(tenant, { emails: ['ok2@example.com'] });
+    await User.updateOne(
+      { _id: withLogin.userId },
+      { $set: { emailBouncedAt: new Date(), emailBounceReason: 'hard' } }
+    );
+    const kind = { kind: 'fee', payload: { feeKind: 'due_soon', amount: 1, dueDay: '2026-03-02' } };
+
+    const plain = [];
+    for (const student of [bounced, withLogin]) {
+      sendEmail.mockClear();
+      await sendAlert({ tenant, student, ...kind });
+      plain.push(sendEmail.mock.calls.map(([m]) => m.to).sort());
+    }
+
+    const prefetched = await prefetchRecipients([bounced, withLogin]);
+    const fast = [];
+    for (const student of [bounced, withLogin]) {
+      sendEmail.mockClear();
+      await sendAlert({ tenant, student, ...kind }, { prefetched });
+      fast.push(sendEmail.mock.calls.map(([m]) => m.to).sort());
+    }
+    expect(plain[0]).toEqual(['ok@example.com']); // the bounced parent address is dropped
+    expect(fast).toEqual(plain);
+  });
+
+  test('prefetching reads logins and bounces once, however many learners', async () => {
+    const tenant = await centre();
+    const students = [];
+    for (let i = 0; i < 12; i += 1) students.push(await learner(tenant));
+    const byId = jest.spyOn(User, 'findById');
+    const many = jest.spyOn(User, 'find');
+    const prefetched = await prefetchRecipients(students);
+    expect(many).toHaveBeenCalledTimes(2); // logins, then bounces
+    for (const student of students) {
+      await sendAlert({ tenant, student, ...absence() }, { prefetched });
+    }
+    expect(byId).not.toHaveBeenCalled();
+    expect(many).toHaveBeenCalledTimes(2);
+    byId.mockRestore();
+    many.mockRestore();
+  });
+
+  test('one budget is read once and counted down across learners', async () => {
+    const tenant = await centre();
+    const a = await learner(tenant, {
+      emails: ['a1@example.com', 'a2@example.com'],
+      withLogin: false,
+    });
+    const b = await learner(tenant, { emails: ['b1@example.com'], withLogin: false });
+    emailsLeftToday.mockResolvedValue(2);
+    const budget = {};
+    await sendAlert({ tenant, student: a, ...absence() }, { budget });
+    await sendAlert({ tenant, student: b, ...absence() }, { budget });
+    expect(emailsLeftToday).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledTimes(2); // a's two; b hit the limit
+    expect(recordSkippedEmail).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('enqueueAlert', () => {
   test('claims the key and queues one job; a second call queues nothing (AC12)', async () => {
     const tenant = await centre();
@@ -290,6 +440,11 @@ describe('enqueueAlert', () => {
       tenantId: String(tenant._id),
       studentId: String(student._id),
       kind: 'absence',
+    });
+    expect(jobArgs[0].dedupeKey).toBe(args.dedupeKey);
+    expect(queueEmail.mock.calls[0][2]).toMatchObject({
+      attempts: 3,
+      backoff: { type: 'exponential' },
     });
     expect((await enqueueAlert(args)).status).toBe('duplicate');
     expect(queueEmail).toHaveBeenCalledTimes(1);

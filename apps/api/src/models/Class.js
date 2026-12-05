@@ -23,6 +23,9 @@ const classSchema = new mongoose.Schema(
     // Held for a moment while an enrolment checks and takes the last seat; see
     // enrollment.service.js. Never read by anything else.
     enrolLockUntil: { type: Date },
+    // Who holds the lease: only that holder may release it, so a holder whose write outlived
+    // the lease cannot clear the lock of whoever took it over.
+    enrolLockToken: { type: String },
   },
   { timestamps: true }
 );

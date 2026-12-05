@@ -2,7 +2,7 @@ import { redis } from '../config/redis.js';
 import { Tenant } from '../models/Tenant.js';
 import { Student } from '../models/Student.js';
 import { FeeAssignment } from '../models/FeeAssignment.js';
-import { sendAlert } from './alerts/index.js';
+import { sendAlert, prefetchRecipients } from './alerts/index.js';
 import { withBalances } from './fee.service.js';
 import { dayStringInTz } from '../utils/dayKey.js';
 import { logger } from '../utils/logger.js';
@@ -22,19 +22,23 @@ export async function claimReminder(key) {
   return (await redis.set(key, '1', 'EX', KEY_TTL_SECONDS, 'NX')) === 'OK';
 }
 
+// Gives the day key back when a send reached nobody, so the next hourly tick retries.
+export const releaseReminder = (key) => redis.del(key);
+
 /**
  * One tenant's reminders for its own calendar day: select what is due, and for each one
  * recorded for the first time send an email to every recipient and an in-app notice to
  * the learner's login, through the shared alert seam (services/alerts: recipients, opt-out,
  * bounce, daily limit, message). The dedupe stays the Redis day key above. Nothing here
- * throws: a failed send is logged (and lands in EmailLog) and never retried the same day.
+ * throws: a send that reached nobody gives its day key back (the next hourly tick, still inside the
+ * 09:00 hour, retries it) and is counted as `failed`.
  * Returns counts.
  */
 export async function remindTenant(
   tenant,
   { now = new Date(), limit = MAX_REMINDERS_PER_RUN } = {}
 ) {
-  const counts = { selected: 0, sent: 0, duplicate: 0, noRecipient: 0, capped: 0 };
+  const counts = { selected: 0, sent: 0, duplicate: 0, noRecipient: 0, capped: 0, failed: 0 };
   if (!wantsFeeReminders(tenant)) return counts;
 
   const tenantId = tenant._id;
@@ -58,24 +62,34 @@ export async function remindTenant(
   const due = selectReminders({ assignments: withStudent, today });
   counts.selected = due.length;
 
+  // One lookup of logins and bounces and one read of the day's email count for the whole run.
+  const prefetched = await prefetchRecipients(students);
+  const budget = {};
+
   for (const reminder of due) {
     if (counts.sent >= limit) {
       counts.capped += 1;
       continue;
     }
-    const { status } = await sendAlert({
-      tenant,
-      student: byId.get(String(reminder.studentId)),
-      kind: 'fee',
-      payload: { feeKind: reminder.kind, amount: reminder.amount, dueDay: reminder.dueDay },
-      dedupeKey: reminder.key,
-      claim: claimReminder,
-    });
+    const { status } = await sendAlert(
+      {
+        tenant,
+        student: byId.get(String(reminder.studentId)),
+        kind: 'fee',
+        payload: { feeKind: reminder.kind, amount: reminder.amount, dueDay: reminder.dueDay },
+        dedupeKey: reminder.key,
+        claim: claimReminder,
+        release: releaseReminder,
+      },
+      { prefetched, budget }
+    );
     // Nobody to tell (or an opted-out learner) is counted, not claimed.
     if (status === 'no_recipient' || status === 'opted_out') counts.noRecipient += 1;
     else if (status === 'duplicate') counts.duplicate += 1;
     else if (status === 'sent') counts.sent += 1;
+    else if (status === 'failed') counts.failed += 1;
   }
+  if (counts.failed) logger.warn({ tenantId, ...counts }, 'Some fee reminders could not be sent');
   if (counts.capped) logger.warn({ tenantId, ...counts }, 'Fee reminders capped for this run');
   return counts;
 }

@@ -2,7 +2,7 @@ import { Tenant } from '../../models/Tenant.js';
 import { Student } from '../../models/Student.js';
 import { User } from '../../models/User.js';
 import { AlertLog } from '../../models/AlertLog.js';
-import { alertEnabled, resolveRecipients } from '../../utils/alertRules.js';
+import { alertEnabled, deliveryFailed, resolveRecipients } from '../../utils/alertRules.js';
 import { buildAlertMessage } from '../../utils/alertTemplates.js';
 import { queueEmail } from '../email.service.js';
 import { logger } from '../../utils/logger.js';
@@ -15,6 +15,9 @@ import { DEFAULT_ADAPTERS } from './adapters.js';
 // is built from an explicit whitelist of one learner's own data (templates in utils).
 //
 // Dedupe: the unique `AlertLog` key, claimed in the database (see models/AlertLog.js).
+
+// Three attempts a minute apart (then longer), so a provider outage of a few minutes loses nothing.
+const RETRY_OPTIONS = { attempts: 3, backoff: { type: 'exponential', delay: 60_000 } };
 
 const isDuplicateKey = (err) => err?.code === 11000;
 
@@ -48,6 +51,36 @@ async function bouncedAmong(emails) {
   return new Set(rows.map((r) => r.email.trim().toLowerCase()));
 }
 
+const lower = (email) => String(email).trim().toLowerCase();
+
+/**
+ * The recipient lookups for a whole run in two reads, for a loop that alerts many learners
+ * (fee reminders, the monthly note): every learner's login address, and which of all the
+ * candidate addresses the provider marked bounced. Pass the result to `sendAlert` as
+ * `prefetched`; without it sendAlert looks up one learner at a time, as the hooks need.
+ */
+export async function prefetchRecipients(students) {
+  const userIds = [
+    ...new Set(
+      students
+        .map((s) => s.userId)
+        .filter(Boolean)
+        .map(String)
+    ),
+  ];
+  const users = userIds.length ? await User.find({ _id: { $in: userIds } }, 'email').lean() : [];
+  const logins = new Map(users.map((u) => [String(u._id), u.email]));
+  const candidates = new Set();
+  for (const student of students) {
+    for (const contact of student.parentContacts ?? []) {
+      if (contact?.email?.trim()) candidates.add(lower(contact.email));
+    }
+    const login = logins.get(String(student.userId));
+    if (login?.trim()) candidates.add(lower(login));
+  }
+  return { logins, bounced: await bouncedAmong([...candidates]) };
+}
+
 /**
  * Tells one learner's parents (email) and the learner's login (in-app) about one event.
  * Resolves who may be told (switch, opt-out, bounce), builds the message, claims the dedupe
@@ -57,8 +90,8 @@ async function bouncedAmong(emails) {
  * not_found | failed. `sent` means delivery was attempted; per-channel counts ride along.
  */
 export async function sendAlert(
-  { tenant, tenantId, student, studentId, kind, payload, dedupeKey, claim },
-  { adapters = DEFAULT_ADAPTERS } = {}
+  { tenant, tenantId, student, studentId, kind, payload, dedupeKey, claim, release },
+  { adapters = DEFAULT_ADAPTERS, prefetched, budget } = {}
 ) {
   try {
     const centre = tenant ?? (await Tenant.findById(tenantId).lean());
@@ -68,14 +101,18 @@ export async function sendAlert(
       student ?? (await Student.findOne({ _id: studentId, tenantId: centre._id }).lean());
     if (!learner) return { status: 'not_found' };
 
-    const login = learner.userId ? await User.findById(learner.userId, 'email').lean() : null;
-    const candidates = resolveRecipients({ kind, student: learner, loginEmail: login?.email });
+    const loginEmail = prefetched
+      ? prefetched.logins.get(String(learner.userId))
+      : learner.userId
+        ? (await User.findById(learner.userId, 'email').lean())?.email
+        : undefined;
+    const candidates = resolveRecipients({ kind, student: learner, loginEmail });
     if (candidates.skip === 'opted_out') return { status: 'opted_out' };
     const { emails } = resolveRecipients({
       kind,
       student: learner,
-      loginEmail: login?.email,
-      bounced: await bouncedAmong(candidates.emails),
+      loginEmail,
+      bounced: prefetched?.bounced ?? (await bouncedAmong(candidates.emails)),
     });
     // A learner with a login but no address is still told in-app.
     if (!emails.length && !learner.userId) return { status: 'no_recipient' };
@@ -94,14 +131,27 @@ export async function sendAlert(
       if (!first) return { status: 'duplicate' };
     }
 
-    const ctx = { tenant: centre, student: learner, kind, payload, emails, message };
+    const ctx = { tenant: centre, student: learner, kind, payload, emails, message, budget };
     const out = { status: 'sent' };
+    const results = [];
     for (const adapter of adapters) {
       try {
         out[adapter.name] = await adapter.deliver(ctx);
+        results.push({ result: out[adapter.name] });
       } catch (err) {
+        results.push({ threw: true });
         logger.warn({ err, channel: adapter.name, kind }, 'Alert channel failed');
       }
+    }
+
+    if (deliveryFailed(results)) {
+      // Nobody was told. Give the key back so the next attempt can send; the queued job
+      // (claim: false) keeps it, so a trigger cannot queue a twin while BullMQ retries.
+      if (dedupeKey && claim !== false) {
+        const give = release ?? (claim ? null : (key) => releaseAlert(centre._id, key));
+        if (give) await Promise.resolve(give(dedupeKey)).catch(() => {});
+      }
+      return { ...out, status: 'failed', retryable: true };
     }
     return out;
   } catch (err) {
@@ -122,9 +172,19 @@ export async function enqueueAlert({ tenant, studentId, kind, payload, dedupeKey
     const first = await claimAlert(tenant._id, dedupeKey, { kind, studentId });
     if (!first) return { status: 'duplicate' };
     try {
-      await queueEmail('parentAlert', [
-        { tenantId: String(tenant._id), studentId: String(studentId), kind, payload },
-      ]);
+      await queueEmail(
+        'parentAlert',
+        [
+          {
+            tenantId: String(tenant._id),
+            studentId: String(studentId),
+            kind,
+            payload,
+            dedupeKey,
+          },
+        ],
+        RETRY_OPTIONS
+      );
     } catch (err) {
       await releaseAlert(tenant._id, dedupeKey).catch(() => {});
       logger.warn({ err, kind, dedupeKey }, 'Could not queue an alert');

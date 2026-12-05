@@ -26,7 +26,11 @@ import {
   refundPayment,
 } from '../services/fee.service.js';
 import { sellPlan, voidSale } from '../services/sale.service.js';
-import { previewExitRefund, applyExitRefund } from '../services/exitRefund.service.js';
+import {
+  previewExitRefund,
+  applyExitRefund,
+  findPendingExitRefund,
+} from '../services/exitRefund.service.js';
 import {
   addOneOff,
   findAssignableStructure,
@@ -919,6 +923,12 @@ router.get(
   async (req, res, next) => {
     try {
       const { exitDate, sectionId, assignmentId } = exitRefundQuerySchema.parse(req.query);
+      // A confirm that part-failed left a plan behind: the dialog offers to finish it.
+      const pending = await findPendingExitRefund(req.tenant._id, req.params.studentId);
+      if (pending) {
+        res.json({ ...pending.summary, exitDay: pending.exitDay, pendingRefund: true });
+        return;
+      }
       const { payments, ...preview } = await previewExitRefund({
         tenant: req.tenant,
         studentId: req.params.studentId,

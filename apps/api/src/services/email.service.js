@@ -232,10 +232,14 @@ let bulkEmailQueue;
  * hundreds: sending them in the request times it out, and a partial send cannot
  * be resumed or told apart from a complete one.
  */
-export async function queueEmail(kind, args) {
+export async function queueEmail(kind, args, options = {}) {
   const { Queue } = await import('bullmq');
   const { redis } = await import('../config/redis.js');
   const { BULK_EMAIL_QUEUE } = await import('../workers/bulkEmail.worker.js');
   if (!bulkEmailQueue) bulkEmailQueue = new Queue(BULK_EMAIL_QUEUE, { connection: redis });
-  await bulkEmailQueue.add(kind, { kind, args }, { removeOnComplete: 500, attempts: 3 });
+  await bulkEmailQueue.add(
+    kind,
+    { kind, args },
+    { removeOnComplete: 500, attempts: 3, ...options }
+  );
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Class } from '../models/Class.js';
 import { Section } from '../models/Section.js';
 import { Enrollment } from '../models/Enrollment.js';
@@ -20,7 +21,9 @@ const MAX_WAIT_MS = 5_000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Returns the holder's token: release only works with it.
 async function acquire(tenantId, classId) {
+  const token = randomUUID();
   const deadline = Date.now() + MAX_WAIT_MS;
   for (;;) {
     const now = new Date();
@@ -30,19 +33,20 @@ async function acquire(tenantId, classId) {
         tenantId,
         $or: [{ enrolLockUntil: null }, { enrolLockUntil: { $lt: now } }],
       },
-      { $set: { enrolLockUntil: new Date(now.getTime() + LEASE_MS) } },
+      { $set: { enrolLockUntil: new Date(now.getTime() + LEASE_MS), enrolLockToken: token } },
       { projection: '_id', timestamps: false }
     );
-    if (held) return;
+    if (held) return token;
     if (Date.now() > deadline) throw new AppError('The batch is busy, try again', 503);
     await sleep(WAIT_MS);
   }
 }
 
-const release = (tenantId, classId) =>
+// A no-op unless `token` still holds the lease (it may have expired and been taken over).
+const release = (tenantId, classId, token) =>
   Class.updateOne(
-    { _id: classId, tenantId },
-    { $unset: { enrolLockUntil: '' } },
+    { _id: classId, tenantId, enrolLockToken: token },
+    { $unset: { enrolLockUntil: '', enrolLockToken: '' } },
     { timestamps: false }
   );
 
@@ -73,12 +77,12 @@ export async function withBatchRoom(tenantId, sectionId, studentId, { overCapaci
     return { value: await write(), exceeded: !hadRoom };
   }
 
-  await acquire(tenantId, cls._id);
+  const token = await acquire(tenantId, cls._id);
   try {
     if (!(await room())) throw new AppError('Batch is full', 409);
     return { value: await write(), exceeded: false };
   } finally {
-    await release(tenantId, cls._id);
+    await release(tenantId, cls._id, token);
   }
 }
 

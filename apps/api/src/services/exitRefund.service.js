@@ -1,4 +1,6 @@
+import mongoose from 'mongoose';
 import { Student } from '../models/Student.js';
+import { ExitRefund } from '../models/ExitRefund.js';
 import { Section } from '../models/Section.js';
 import { Class } from '../models/Class.js';
 import { Enrollment } from '../models/Enrollment.js';
@@ -9,6 +11,7 @@ import { dayStringInTz, utcDayString as dayOf } from '../utils/dayKey.js';
 import { calculateExitRefund, allocateRefund } from '../utils/refundCalc.js';
 import { applyAssignmentMutation, refundPayment } from './fee.service.js';
 import { getNextSequence } from './counter.service.js';
+import { logger } from '../utils/logger.js';
 
 /**
  * The pro-rata exit refund of a coaching course (TICKET-012 R14).
@@ -97,10 +100,86 @@ export async function previewExitRefund({
   };
 }
 
+const restoreEnrollment = (tenantId, enrollmentId) =>
+  Enrollment.updateOne(
+    { _id: enrollmentId, tenantId },
+    { $set: { status: 'active' }, $unset: { endDate: '' } }
+  );
+
+const isDuplicateKey = (err) => err?.code === 11000;
+
 /**
- * Confirm the refund: claim the enrolment (dropped) first so two requests cannot both
- * refund, refund the payments, re-record the retained part, and report what moved. A
- * failure after the claim puts the enrolment back. The caller audits `refunded`/`retained`.
+ * The open plan of a learner's exit refund, if a previous confirm part-failed. The enrolment
+ * is already `dropped` then, so the normal preview would refuse; the retry resumes this plan.
+ */
+export const findPendingExitRefund = (tenantId, studentId) =>
+  ExitRefund.findOne({ tenantId, studentId, status: 'pending' });
+
+// Every step is safe to repeat: a refunded payment is skipped, the retained payment has its
+// _id fixed in the plan (a repeat hits the duplicate key), and closing the plan is a $set.
+async function runPlan(intent, now) {
+  const tenantId = intent.tenantId;
+  const why = intent.reason ?? 'Exit refund';
+  const refunded = [];
+  for (const paymentId of intent.plan.refundPaymentIds) {
+    const payment = await FeePayment.findOne({ _id: paymentId, tenantId });
+    if (payment?.refunded) {
+      refunded.push(payment);
+      continue;
+    }
+    refunded.push(
+      await refundPayment({
+        paymentId,
+        tenantId,
+        reason: `${why} (exit ${intent.exitDay})`,
+        actorId: intent.actorId,
+      })
+    );
+  }
+
+  let retained = null;
+  const keep = intent.plan.retained;
+  if (keep) {
+    retained = await FeePayment.findOne({ _id: keep.paymentId, tenantId });
+    if (!retained) {
+      const source = await FeePayment.findOne({ _id: keep.fromPaymentId, tenantId });
+      const year = new Date(now).getFullYear();
+      const seq = await getNextSequence(tenantId, `feePayment:receipt:${year}`);
+      try {
+        retained = await FeePayment.create({
+          _id: keep.paymentId,
+          tenantId,
+          assignmentId: source.assignmentId,
+          studentId: source.studentId,
+          amount: keep.amount,
+          paymentMethod: source.paymentMethod,
+          receiptNumber: `RCP-${year}-${String(seq).padStart(5, '0')}`,
+          paymentDate: source.paymentDate,
+          collectedBy: source.collectedBy,
+          installmentIndex: source.installmentIndex,
+          notes: `Kept after exit refund of ${source.receiptNumber}`,
+        });
+      } catch (err) {
+        if (!isDuplicateKey(err)) throw err;
+        retained = await FeePayment.findOne({ _id: keep.paymentId, tenantId });
+      }
+    }
+    await applyAssignmentMutation(retained.assignmentId, tenantId);
+  }
+
+  await ExitRefund.updateOne({ _id: intent._id, tenantId }, { $set: { status: 'done' } });
+  return { refunded, retained };
+}
+
+/**
+ * Confirm the refund. The plan (which payments are refunded, what is kept) is stored first,
+ * with the enrolment claimed as `dropped`, so two requests cannot both refund and a retry
+ * finishes the same plan instead of recomputing from a smaller paid amount.
+ *
+ * A failure before any payment moved undoes the claim (the enrolment is active again, no plan).
+ * A failure after money moved leaves the plan `pending` and the enrolment `dropped`: money is
+ * never rolled back, the next confirm for the learner resumes. The caller audits
+ * `refunded`/`retained`.
  */
 export async function applyExitRefund({
   tenant,
@@ -113,67 +192,89 @@ export async function applyExitRefund({
   now = new Date(),
 }) {
   const tenantId = tenant._id;
-  const preview = await previewExitRefund({
-    tenant,
-    studentId,
-    exitDay,
-    sectionId,
-    assignmentId,
-    now,
-  });
-  if (preview.enrollmentStatus !== 'active') {
-    throw new AppError('This learner has already left this batch', 409);
-  }
-  const plan = allocateRefund(preview.payments, preview.refundable);
 
-  const claimed = await Enrollment.findOneAndUpdate(
-    { _id: preview.enrollmentId, tenantId, status: 'active' },
-    { $set: { status: 'dropped', endDate: new Date(`${preview.exitDay}T00:00:00Z`) } }
-  );
-  if (!claimed) throw new AppError('This learner has already left this batch', 409);
+  let intent = await findPendingExitRefund(tenantId, studentId);
+  let claimedHere = false;
+  if (!intent) {
+    const preview = await previewExitRefund({
+      tenant,
+      studentId,
+      exitDay,
+      sectionId,
+      assignmentId,
+      now,
+    });
+    if (preview.enrollmentStatus !== 'active') {
+      throw new AppError('This learner has already left this batch', 409);
+    }
+    const plan = allocateRefund(preview.payments, preview.refundable);
 
-  const why = reason ?? 'Exit refund';
-  const refunded = [];
-  let retained = null;
-  try {
-    // Refund first, then re-record what is kept: a crash in between leaves the learner
-    // looking under-paid (recoverable from the audit trail), never over-paid.
-    for (const payment of plan.refund) {
-      const done = await refundPayment({
-        paymentId: payment._id,
-        tenantId,
-        reason: `${why} (exit ${preview.exitDay})`,
-        actorId,
-      });
-      refunded.push(done);
-    }
-    if (plan.retained) {
-      const source = plan.refund.find((p) => String(p._id) === String(plan.retained.fromPaymentId));
-      const year = new Date(now).getFullYear();
-      const seq = await getNextSequence(tenantId, `feePayment:receipt:${year}`);
-      retained = await FeePayment.create({
-        tenantId,
-        assignmentId: source.assignmentId,
-        studentId: source.studentId,
-        amount: plan.retained.amount,
-        paymentMethod: source.paymentMethod,
-        receiptNumber: `RCP-${year}-${String(seq).padStart(5, '0')}`,
-        paymentDate: source.paymentDate,
-        collectedBy: source.collectedBy,
-        installmentIndex: source.installmentIndex,
-        notes: `Kept after exit refund of ${source.receiptNumber}`,
-      });
-      await applyAssignmentMutation(source.assignmentId, tenantId);
-    }
-  } catch (err) {
-    await Enrollment.updateOne(
-      { _id: preview.enrollmentId, tenantId },
-      { $set: { status: 'active' }, $unset: { endDate: '' } }
+    const claimed = await Enrollment.findOneAndUpdate(
+      { _id: preview.enrollmentId, tenantId, status: 'active' },
+      { $set: { status: 'dropped', endDate: new Date(`${preview.exitDay}T00:00:00Z`) } }
     );
-    throw err;
+    if (!claimed) throw new AppError('This learner has already left this batch', 409);
+    claimedHere = true;
+
+    try {
+      intent = await ExitRefund.create({
+        tenantId,
+        enrollmentId: preview.enrollmentId,
+        studentId,
+        exitDay: preview.exitDay,
+        reason: reason ?? 'Exit refund',
+        actorId,
+        summary: { ...preview, payments: undefined },
+        plan: {
+          refundPaymentIds: plan.refund.map((p) => p._id),
+          retained: plan.retained
+            ? {
+                fromPaymentId: plan.retained.fromPaymentId,
+                amount: plan.retained.amount,
+                paymentId: new mongoose.Types.ObjectId(),
+              }
+            : undefined,
+        },
+      });
+    } catch (err) {
+      await restoreEnrollment(tenantId, preview.enrollmentId);
+      throw isDuplicateKey(err)
+        ? new AppError('This learner has already left this batch', 409)
+        : err;
+    }
   }
 
-  const summary = { ...preview };
-  delete summary.payments;
-  return { ...summary, enrollmentStatus: 'dropped', refunded, retained };
+  let done;
+  try {
+    done = await runPlan(intent, now);
+  } catch (err) {
+    const moved = await FeePayment.countDocuments({
+      tenantId,
+      _id: { $in: intent.plan.refundPaymentIds },
+      refunded: true,
+    });
+    const keptRecorded = intent.plan.retained
+      ? await FeePayment.exists({ _id: intent.plan.retained.paymentId, tenantId })
+      : null;
+    if (moved === 0 && !keptRecorded) {
+      await ExitRefund.deleteOne({ _id: intent._id, tenantId });
+      await restoreEnrollment(tenantId, intent.enrollmentId);
+      throw err;
+    }
+    logger.error({ err, tenantId, studentId }, 'Exit refund part-failed; a retry will finish it');
+    throw new AppError(
+      'The refund was partly applied. Confirm it again to finish; nothing will be refunded twice.',
+      502
+    );
+  }
+
+  return {
+    ...intent.summary,
+    enrollmentId: intent.enrollmentId,
+    exitDay: intent.exitDay,
+    enrollmentStatus: 'dropped',
+    refunded: done.refunded,
+    retained: done.retained,
+    resumed: !claimedHere,
+  };
 }
