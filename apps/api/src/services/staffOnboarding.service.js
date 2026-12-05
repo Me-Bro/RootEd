@@ -80,9 +80,8 @@ export async function staffLoginStates(tenantId, members) {
 }
 
 // Gives a staff member who cannot sign in (see staffLoginState) the roles they
-// lack and, if they never set a password, a set-password link. Returns whether a
-// link was mailed.
-export async function giveStaffLogin({ tenant, staff, roleIds, enqueue }) {
+// lack and, if they never set a password, a pending login. Sends nothing; returns whether the login now awaits its link.
+export async function giveStaffLogin({ tenant, staff, roleIds }) {
   const [user, membership] = await Promise.all([
     staff.userId ? User.findById(staff.userId, 'email status') : null,
     TenantMembership.findOne({ tenantId: tenant._id, userId: staff.userId }),
@@ -99,6 +98,23 @@ export async function giveStaffLogin({ tenant, staff, roleIds, enqueue }) {
   if (user.status !== 'invited') return false;
   user.status = 'pending_claim';
   await user.save();
+  // No mail here: the administrator sends the link when ready (sendStaffLoginLink).
+  return true;
+}
+
+// Mails the set-password link to a staff member whose login is pending. Returns
+// whether one was queued (false once they have set a password).
+export async function sendStaffLoginLink({ tenant, staff, enqueue }) {
+  const [user, membership] = await Promise.all([
+    staff.userId ? User.findById(staff.userId, 'email status').lean() : null,
+    TenantMembership.findOne(
+      { tenantId: tenant._id, userId: staff.userId },
+      'status roleIds'
+    ).lean(),
+  ]);
+  if (staffLoginState(user, membership) !== 'pending') {
+    throw new AppError('This staff member has no pending login', 409);
+  }
   return sendClaimEmail({ tenant, user, email: user.email, enqueue });
 }
 

@@ -10,6 +10,7 @@ import {
   staffLoginState,
   staffLoginStates,
   giveStaffLogin,
+  sendStaffLoginLink,
   assertStaffMemberNotLinked,
   setStaffAccessStatus,
 } from '../services/staffOnboarding.service.js';
@@ -99,7 +100,7 @@ describe('provisionStaffLogin', () => {
   const tenant = { _id: new mongoose.Types.ObjectId(), name: 'Test School' };
   const roleIds = [new mongoose.Types.ObjectId()];
 
-  test('gives someone new a claimable login with the chosen roles and mails the link', async () => {
+  test('gives someone new a claimable login with the chosen roles and mails nothing', async () => {
     const enqueue = jest.fn();
 
     await provisionStaffLogin({
@@ -116,11 +117,7 @@ describe('provisionStaffLogin', () => {
     const membership = await TenantMembership.findOne({ tenantId: tenant._id, userId: user._id });
     expect(membership.status).toBe('active');
     expect(membership.roleIds.map(String)).toEqual(roleIds.map(String));
-    expect(enqueue).toHaveBeenCalledWith('accountClaim', [
-      'new.teacher@testschool.local',
-      'Test School',
-      expect.stringContaining('/accept-invite?token='),
-    ]);
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   test('leaves an existing member and their roles alone', async () => {
@@ -184,37 +181,50 @@ describe('giveStaffLogin', () => {
   const tenant = { _id: new mongoose.Types.ObjectId(), name: 'Test School' };
   const roleIds = [new mongoose.Types.ObjectId()];
 
-  test('gives the role-less invited stub its roles and a set-password link', async () => {
-    const enqueue = jest.fn();
+  test('gives the role-less invited stub its roles and a pending login, mailing nothing', async () => {
     const userId = await provisionStaffUser({
       tenantId: tenant._id,
       email: 'old@testschool.local',
     });
 
-    const mailed = await giveStaffLogin({ tenant, staff: { userId }, roleIds, enqueue });
+    const pending = await giveStaffLogin({ tenant, staff: { userId }, roleIds });
 
-    expect(mailed).toBe(true);
+    expect(pending).toBe(true);
     expect((await User.findById(userId)).status).toBe('pending_claim');
     const membership = await TenantMembership.findOne({ tenantId: tenant._id, userId });
     expect(membership.status).toBe('active');
     expect(membership.roleIds.map(String)).toEqual(roleIds.map(String));
+  });
+
+  test('sendStaffLoginLink mails the set-password link to a pending login only', async () => {
+    const enqueue = jest.fn();
+    const userId = await provisionStaffUser({
+      tenantId: tenant._id,
+      email: 'later@testschool.local',
+    });
+    await giveStaffLogin({ tenant, staff: { userId }, roleIds });
+
+    expect(await sendStaffLoginLink({ tenant, staff: { userId }, enqueue })).toBe(true);
     expect(enqueue).toHaveBeenCalledWith('accountClaim', [
-      'old@testschool.local',
+      'later@testschool.local',
       'Test School',
       expect.stringContaining('/accept-invite?token='),
     ]);
+
+    await User.updateOne({ _id: userId }, { $set: { status: 'active' } });
+    await expect(sendStaffLoginLink({ tenant, staff: { userId }, enqueue })).rejects.toMatchObject({
+      status: 409,
+    });
   });
 
-  test('gives an account that already has a password its roles without mailing', async () => {
-    const enqueue = jest.fn();
+  test('gives an account that already has a password its roles, not pending', async () => {
     const userId = await provisionStaffUser({
       tenantId: tenant._id,
       email: 'known@testschool.local',
     });
     await User.updateOne({ _id: userId }, { $set: { status: 'active' } });
 
-    expect(await giveStaffLogin({ tenant, staff: { userId }, roleIds, enqueue })).toBe(false);
-    expect(enqueue).not.toHaveBeenCalled();
+    expect(await giveStaffLogin({ tenant, staff: { userId }, roleIds })).toBe(false);
   });
 
   test('refuses someone who already has a working login', async () => {
