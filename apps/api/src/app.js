@@ -25,6 +25,9 @@ import academicRouter from './routes/academic.js';
 import walkInRouter from './routes/walkins.js';
 import seatsRouter from './routes/seats.js';
 import visitsRouter from './routes/visits.js';
+import sessionsRouter from './routes/sessions.js';
+import testsRouter from './routes/tests.js';
+import leadsRouter from './routes/leads.js';
 import studentHistoryRouter from './routes/studentHistory.js';
 import trainingRouter from './routes/training.js';
 import roadmapRouter from './routes/roadmap.js';
@@ -205,11 +208,20 @@ app.use(resolveTenant);
 app.use('/me', meRouter);
 app.use('/tenant', tenantRouter);
 app.use('/academic', requireModuleEnabled('academic'), academicRouter);
+// Coaching and tuition test series: gated on orgType per route, mounted right after the
+// academic router for the same reason as the sessions router below.
+app.use('/academic', requireModuleEnabled('academic'), testsRouter);
+// Coaching and tuition class sessions: gated on orgType per route (requireCoachingOrg). Not a
+// router-level gate, because this router shares /academic with the study-center routers below:
+// a router-level 403 here would answer for their paths too.
+app.use('/academic', requireModuleEnabled('academic'), sessionsRouter);
 // Study-center routers share the /academic prefix and are gated on orgType.
 app.use('/academic', requireModuleEnabled('academic'), walkInRouter);
 app.use('/academic', requireModuleEnabled('academic'), seatsRouter);
 app.use('/academic', requireModuleEnabled('academic'), visitsRouter);
 app.use('/academic', requireModuleEnabled('academic'), studentHistoryRouter);
+// The enquiry funnel of coaching and tuition centers: gated on orgType per route (requireCoachingOrg).
+app.use('/leads', requireModuleEnabled('academic'), leadsRouter);
 app.use('/staff', requireModuleEnabled('staff'), staffRouter);
 app.use('/expense', requireModuleEnabled('expense'), expenseRouter);
 app.use('/fee', requireModuleEnabled('fee'), feeRouter);

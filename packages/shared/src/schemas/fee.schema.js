@@ -107,7 +107,12 @@ export const createFeeStructureSchema = feeStructureBaseSchema
   })
   .transform((v) => (v.plan || v.cycle ? { ...v, applicableTo: 'student' } : v));
 
-export const updateFeeStructureSchema = feeStructureBaseSchema.partial();
+// `override` + `overrideReason` are the owner's way past the coaching price freeze
+// (TICKET-012 R15): they are read by the route and never stored on the structure.
+export const updateFeeStructureSchema = feeStructureBaseSchema.partial().extend({
+  override: z.boolean().optional(),
+  overrideReason: z.string().trim().min(1).max(500).optional(),
+});
 
 export const assignFeeStructureSchema = z.object({
   sectionId: objectId,
@@ -214,3 +219,21 @@ export const waiveFeeAssignmentSchema = z.object({
 export const refundFeePaymentSchema = z.object({
   reason: optional(z.string().trim().min(1).max(500)),
 });
+
+// Coaching exit refund (TICKET-012 R14). The exit day defaults to today in the centre's
+// calendar; `sectionId` names the batch when the learner is in several; `assignmentId`
+// narrows the refund to one fee (default: every course fee the learner owes).
+export const exitRefundQuerySchema = z.object({
+  exitDate: optional(dayStringSchema),
+  sectionId: optional(objectId),
+  assignmentId: optional(objectId),
+});
+
+export const exitRefundSchema = z
+  .object({
+    exitDate: optional(dayStringSchema),
+    sectionId: optional(objectId),
+    assignmentId: optional(objectId),
+    reason: optional(z.string().trim().min(1).max(500)),
+  })
+  .strict();

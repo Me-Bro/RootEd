@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import api from '../../lib/api.js';
+import { hasSeats } from '@rooted/shared/utils';
 import { useAuth } from '../../contexts/useAuth.js';
 import { Badge } from '../ui/Badge.jsx';
 import { Button } from '../ui/Button.jsx';
@@ -203,7 +204,8 @@ export default function StudentFeeStructurePanel({ studentId, canWrite }) {
           </Button>
         )}
 
-        {isOwner && plan && (
+        {/* Pause and resume free and re-assign seats; a tuition center has none. */}
+        {isOwner && plan && hasSeats(user?.orgType) && (
           <FeePlanPauseControls
             studentId={studentId}
             plan={plan}

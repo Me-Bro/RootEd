@@ -18,6 +18,7 @@ import api from '../../lib/api.js';
 import OrgSwitcher from './OrgSwitcher.jsx';
 import HelpDrawer from '../help/HelpDrawer.jsx';
 import { RouteStatus } from './RouteStatus.jsx';
+import CentreProfilePrompt from '../tenant/CentreProfilePrompt.jsx';
 
 function subscribeOnline(callback) {
   window.addEventListener('online', callback);
@@ -210,6 +211,7 @@ export default function AppShell() {
       </div>
 
       <MobileBottomBar navGroups={navGroups} onOpenMenu={() => setMenuOpen(true)} />
+      <CentreProfilePrompt />
     </div>
   );
 }

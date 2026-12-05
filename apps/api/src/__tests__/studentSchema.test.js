@@ -236,6 +236,21 @@ describe('org-type field groups', () => {
     }
   });
 
+  test('alertsOptOut (parent alerts) is a coaching/tuition-only boolean', () => {
+    expect(
+      create('coaching_tuition_center').safeParse({ ...base, alertsOptOut: true }).success
+    ).toBe(true);
+    expect(update('coaching_tuition_center').parse({ alertsOptOut: false })).toEqual({
+      alertsOptOut: false,
+    });
+    expect(update('coaching_tuition_center').safeParse({ alertsOptOut: 'yes' }).success).toBe(
+      false
+    );
+    for (const orgType of ['school', 'college', 'study_center']) {
+      expect(update(orgType).safeParse({ alertsOptOut: true }).success).toBe(false);
+    }
+  });
+
   test('a college accepts college fields only', () => {
     expect(create('college').safeParse({ ...base, ...college }).success).toBe(true);
     expect(create('college').safeParse({ ...base, ...batch }).success).toBe(false);

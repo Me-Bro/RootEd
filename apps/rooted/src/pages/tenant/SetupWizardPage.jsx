@@ -3,7 +3,7 @@ import { useForm, Controller } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { hasSeats, isBatchOrgType } from '@rooted/shared/utils';
+import { hasOneTierBatches, isBatchOrgType } from '@rooted/shared/utils';
 import { createStaffMemberSchema } from '@rooted/shared/schemas';
 import api from '../../lib/api.js';
 import { useAuth } from '../../contexts/useAuth.js';
@@ -206,7 +206,8 @@ function StepClassSection({ onNext, onBack }) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const isBatch = isBatchOrgType(user?.orgType);
-  const seatsOrg = hasSeats(user?.orgType);
+  // One tier (the batch comes with its one section): study, coaching and tuition centers.
+  const oneTier = hasOneTierBatches(user?.orgType);
   const { form, general, setGeneral, onServerError } = useStepForm({
     defaultValues: { className: '', gradeLevel: '', sectionName: '' },
     fields: ['className', 'gradeLevel', 'sectionName'],
@@ -241,8 +242,8 @@ function StepClassSection({ onNext, onBack }) {
         );
         cid = res.data._id;
       }
-      // A study center's batch comes with its one section; there is no group to add.
-      if (values.sectionName && !seatsOrg) {
+      // A one-tier batch comes with its one section; there is no group to add.
+      if (values.sectionName && !oneTier) {
         await sectionMutation.mutateAsync({ classId: cid, name: values.sectionName });
       } else {
         onNext();
@@ -272,7 +273,7 @@ function StepClassSection({ onNext, onBack }) {
           {...register('gradeLevel')}
         />
       )}
-      {!seatsOrg && (
+      {!oneTier && (
         <Input
           label="Section Name"
           placeholder="A"

@@ -59,3 +59,9 @@ test('a day with zero records yields a null pct instead of dividing by zero', ()
 
   expect(result).toEqual([{ date: '2026-08-21', presentPct: null }]);
 });
+
+test('trend points are lecture-level: a day sums every lecture record of every learner', () => {
+  // Two learners, two lectures each on one day: 3 of 4 lecture records attended.
+  const result = bucketAttendanceTrend([{ date: '2026-10-26', presentCount: 3, totalCount: 4 }], 7);
+  expect(result).toEqual([{ date: '2026-10-26', presentPct: 75 }]);
+});

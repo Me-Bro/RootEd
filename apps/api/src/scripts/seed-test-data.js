@@ -39,6 +39,12 @@ import { Visit } from '../models/Visit.js';
 import { GradeLock } from '../models/GradeLock.js';
 import { ReportCardBatch } from '../models/ReportCardBatch.js';
 import { Timetable } from '../models/Timetable.js';
+import { ClassSession } from '../models/ClassSession.js';
+import { Test } from '../models/Test.js';
+import { Lead } from '../models/Lead.js';
+import { TestResult } from '../models/TestResult.js';
+import { generateSessions } from '../services/classSession.service.js';
+import { periodNumberForStart } from '../utils/timeOverlap.js';
 import { SubjectTeacher } from '../models/SubjectTeacher.js';
 import { TimetablePublish } from '../models/TimetablePublish.js';
 import { scoreToLetter } from '@rooted/shared/utils';
@@ -64,6 +70,7 @@ import { Feedback } from '../models/Feedback.js';
 import { CollegeEnquiry } from '../models/CollegeEnquiry.js';
 import { hashPassword } from '../services/auth.service.js';
 import { ensureOrgCode } from '../services/orgCode.service.js';
+import { ensureOngoingYearAndTerm } from '../services/ongoingTerm.service.js';
 
 const CLEAN = process.argv.includes('--clean');
 
@@ -93,6 +100,17 @@ const USERS = {
   studyDesk: { email: 'desk@studycenter.local', username: 'test-study-desk' },
   studyMember1: { email: 'member1@studycenter.local', username: 'test-study-member1' },
   studyMember2: { email: 'member2@studycenter.local', username: 'test-study-member2' },
+  // Coaching and tuition centers (coaching_tuition_center, TICKET-012): the profile switch,
+  // one-tier batches and capacity fixtures. Each tenant is reached through its own pinned
+  // Vite instance (see apps/rooted/playwright.config.js).
+  coachingOwner: { email: 'owner@coaching.local', username: 'test-coaching-owner' },
+  coachingTeacher: { email: 'teacher@coaching.local', username: 'test-coaching-teacher' },
+  tuitionOwner: { email: 'owner@tuition.local', username: 'test-tuition-owner' },
+  // Learners with a login (student role, linked to a seeded Student): the /me/tests fixtures.
+  coachingLearner: { email: 'learner1@coaching.local', username: 'test-coaching-learner1' },
+  tuitionLearner: { email: 'learner1@tuition.local', username: 'test-tuition-learner1' },
+  // Owner of the centre with no saved profile: the first-run prompt fixture.
+  coachingNewOwner: { email: 'owner@coachingnew.local', username: 'test-coachingnew-owner' },
   // Verified, but belonging to no tenant at all — the state every
   // self-registered account starts in, and the only way to exercise
   // /onboarding. Deliberately given no membership below.
@@ -147,6 +165,10 @@ async function run() {
   await Visit.syncIndexes();
   await StaffMember.syncIndexes();
   await AttendanceRecord.syncIndexes();
+  await ClassSession.syncIndexes();
+  await Test.syncIndexes();
+  await Lead.syncIndexes();
+  await TestResult.syncIndexes();
   await Grade.syncIndexes();
   await Timetable.syncIndexes();
   await TimetablePublish.syncIndexes();
@@ -2619,6 +2641,849 @@ async function run() {
     feedback.push(doc);
   }
 
+  // ── Coaching and tuition tenants (profile switch, one-tier batches) ──────
+  // Three centres of orgType coaching_tuition_center. `coaching` and `tuition` have a saved
+  // profile; `coachingnew` has none, so the first-run prompt shows for its owner. Every batch
+  // is a Class with one mirrored Section, exactly as batch.service writes them.
+  const centreSpecs = [
+    {
+      key: 'coaching',
+      name: 'Coaching Centre',
+      orgCode: 'COACHCT2',
+      centre: { profile: 'coaching', registrationNo: 'REG/COACH/2026/001' },
+      members: [
+        ['coachingOwner', 'tenant_admin'],
+        ['coachingTeacher', 'teacher'],
+        ['coachingLearner', 'student'],
+      ],
+      batches: [
+        {
+          name: 'JEE 2027',
+          capacity: 10,
+          mode: 'offline',
+          target: 'JEE Main + Advanced',
+          startDate: '2026-06-01',
+          endDate: '2027-04-30',
+          learners: 5,
+        },
+        {
+          name: 'NEET 2027',
+          capacity: 3,
+          mode: 'hybrid',
+          target: 'NEET UG',
+          startDate: '2026-06-01',
+          endDate: '2027-04-30',
+          learners: 3,
+        },
+        // One learner who has paid the whole course fee: the exit-refund e2e consumes it.
+        {
+          name: 'Crash Course 2026',
+          capacity: 10,
+          mode: 'offline',
+          target: 'Revision',
+          startDate: '2026-06-01',
+          endDate: '2027-04-30',
+          learners: 1,
+        },
+      ],
+    },
+    {
+      key: 'tuition',
+      name: 'Tuition Centre',
+      orgCode: 'TUITNCT2',
+      centre: { profile: 'tuition' },
+      members: [
+        ['tuitionOwner', 'tenant_admin'],
+        ['tuitionLearner', 'student'],
+      ],
+      batches: [
+        {
+          name: 'Class 9 Maths',
+          capacity: 8,
+          mode: 'offline',
+          target: 'CBSE Class 9',
+          learners: 0,
+        },
+        { name: 'Class 10 Science', mode: 'online', target: 'CBSE Class 10', learners: 0 },
+      ],
+    },
+    {
+      key: 'coachingnew',
+      name: 'New Coaching Centre',
+      orgCode: 'COACHNW2',
+      centre: undefined,
+      members: [['coachingNewOwner', 'tenant_admin']],
+      batches: [],
+    },
+  ];
+  const centreTenants = {};
+  for (const spec of centreSpecs) {
+    let centreTenant = await Tenant.findOne({ subdomain: spec.key }).lean();
+    if (!centreTenant) {
+      centreTenant = (
+        await Tenant.create({
+          name: spec.name,
+          subdomain: spec.key,
+          orgCode: spec.orgCode,
+          plan: 'starter',
+          orgType: 'coaching_tuition_center',
+          status: 'active',
+          locale: 'en',
+          timezone: 'Asia/Kolkata',
+          currency: 'INR',
+          ...(spec.centre && { settings: { centre: spec.centre } }),
+        })
+      ).toObject();
+    }
+    const centreId = centreTenant._id;
+
+    let centreRoles = await Role.find({ tenantId: centreId }, null, BYPASS_SC).lean();
+    if (centreRoles.length === 0) {
+      centreRoles = await Role.insertMany(
+        Object.entries(DEFAULT_ROLE_TEMPLATES)
+          .filter(([key]) => key !== 'front_desk')
+          .map(([key, permissions]) => ({
+            tenantId: centreId,
+            name: key.replace('_', ' '),
+            permissions,
+            isTemplate: true,
+            templateKey: key,
+          }))
+      );
+    }
+    const centreRoleByKey = Object.fromEntries(centreRoles.map((r) => [r.templateKey, r]));
+    for (const [userKey, roleKey] of spec.members) {
+      await TenantMembership.findOneAndUpdate(
+        { tenantId: centreId, userId: users[userKey]._id },
+        {
+          $setOnInsert: {
+            tenantId: centreId,
+            userId: users[userKey]._id,
+            roleIds: [centreRoleByKey[roleKey]._id],
+            status: 'active',
+          },
+        },
+        { upsert: true, ...BYPASS_SC }
+      );
+    }
+
+    // The Ongoing year and one Ongoing term, as provisioning makes them.
+    await ensureOngoingYearAndTerm(centreId);
+    const centreYear = await AcademicYear.findOne({ tenantId: centreId }, null, BYPASS_SC).lean();
+    const centreTerm = await Term.findOne({ tenantId: centreId }, null, BYPASS_SC).lean();
+
+    const batches = {};
+    let learnerNo = 0;
+    for (const def of spec.batches) {
+      const { learners, startDate, endDate, ...rest } = def;
+      // The name is the filter and the insert value below; keep it out of $set (a conflict).
+      delete rest.name;
+      const batchClass = await Class.findOneAndUpdate(
+        { tenantId: centreId, name: def.name },
+        {
+          $setOnInsert: { tenantId: centreId, name: def.name },
+          $set: {
+            ...rest,
+            ...(startDate && { startDate: new Date(`${startDate}T00:00:00Z`) }),
+            ...(endDate && { endDate: new Date(`${endDate}T00:00:00Z`) }),
+          },
+        },
+        { upsert: true, new: true, ...BYPASS_SC }
+      ).lean();
+      const batchSection = await Section.findOneAndUpdate(
+        { tenantId: centreId, classId: batchClass._id, name: def.name },
+        { $setOnInsert: { tenantId: centreId, classId: batchClass._id, name: def.name } },
+        { upsert: true, new: true, ...BYPASS_SC }
+      ).lean();
+      const learnerIds = [];
+      for (let i = 1; i <= learners; i += 1) {
+        learnerNo += 1;
+        const admissionNo = `${spec.key.toUpperCase()}-${String(learnerNo).padStart(3, '0')}`;
+        const learner = await Student.findOneAndUpdate(
+          { tenantId: centreId, admissionNo },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              admissionNo,
+              firstName: `Learner${learnerNo}`,
+              lastName: spec.name.split(' ')[0],
+              sectionId: batchSection._id,
+              status: 'active',
+            },
+          },
+          { upsert: true, new: true, ...BYPASS_SC }
+        ).lean();
+        learnerIds.push(String(learner._id));
+        await Enrollment.findOneAndUpdate(
+          { tenantId: centreId, studentId: learner._id, sectionId: batchSection._id },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              studentId: learner._id,
+              sectionId: batchSection._id,
+              status: 'active',
+            },
+          },
+          { upsert: true, ...BYPASS_SC }
+        );
+      }
+      batches[def.name] = {
+        classId: String(batchClass._id),
+        sectionId: String(batchSection._id),
+        capacity: def.capacity ?? null,
+        learnerIds,
+      };
+    }
+
+    // Three subjects for the coaching tenant, with its teacher on Physics for the JEE batch.
+    const centreSubjects = {};
+    if (spec.key === 'coaching') {
+      for (const [code, name] of [
+        ['PHY', 'Physics'],
+        ['CHE', 'Chemistry'],
+        ['MAT', 'Maths'],
+      ]) {
+        centreSubjects[name] = await Subject.findOneAndUpdate(
+          { tenantId: centreId, code },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              code,
+              name,
+              classId: batches['JEE 2027'].classId,
+            },
+          },
+          { upsert: true, new: true, ...BYPASS_SC }
+        ).lean();
+      }
+      await SubjectTeacher.updateOne(
+        {
+          tenantId: centreId,
+          subjectId: centreSubjects.Physics._id,
+          sectionId: batches['JEE 2027'].sectionId,
+          termId: centreTerm._id,
+        },
+        { $set: { teacherId: users.coachingTeacher._id } },
+        { upsert: true }
+      );
+      // The teacher pickers (timetable, subjects) list StaffMember rows with a login, so the
+      // centre's teacher needs one or every lecture dialog offers nobody.
+      await StaffMember.updateOne(
+        { tenantId: centreId, employeeId: 'EMP-COACH-001' },
+        {
+          $setOnInsert: {
+            userId: users.coachingTeacher._id,
+            firstName: 'Priya',
+            lastName: 'Verma',
+            designation: 'Teacher',
+            department: 'Academics',
+            employmentStatus: 'active',
+            joiningDate: new Date('2024-06-01'),
+          },
+        },
+        { upsert: true }
+      );
+    }
+
+    // Fees (TICKET-012 phase 2). Dates are relative to the seeding day (the centre's IST day),
+    // so "due in 3 days" and "overdue" stay true whenever the seed is run.
+    const seedToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(
+      new Date()
+    );
+    const seedDay = (offset) => {
+      const [y, m, d] = seedToday.split('-').map(Number);
+      return new Date(Date.UTC(y, m - 1, d + offset));
+    };
+    let centreFees;
+    if (spec.key === 'coaching') {
+      // A 30,000 course fee in 3 installments, with three JEE learners: one with an
+      // installment due in 3 days, one overdue, one fully paid (for the exit-refund flow).
+      const courseStructure = await FeeStructure.findOneAndUpdate(
+        { tenantId: centreId, name: 'JEE Course Fee', academicYearId: centreYear._id },
+        {
+          $setOnInsert: {
+            tenantId: centreId,
+            name: 'JEE Course Fee',
+            academicYearId: centreYear._id,
+            applicableTo: 'student',
+            components: [{ label: 'Course fee', amount: 30000 }],
+            installments: [
+              { label: 'Installment 1', amount: 10000, dueDate: seedDay(-30) },
+              { label: 'Installment 2', amount: 10000, dueDate: seedDay(30) },
+              { label: 'Installment 3', amount: 10000, dueDate: seedDay(60) },
+            ],
+          },
+        },
+        { upsert: true, new: true, ...BYPASS_SC }
+      ).lean();
+      const [dueSoonId, overdueId] = batches['JEE 2027'].learnerIds;
+      const [paidId] = batches['Crash Course 2026'].learnerIds;
+      const assignmentFor = async (studentId, installments, payments) => {
+        const paidTotal = payments.reduce((sum, p) => sum + p.amount, 0);
+        const assignment = await FeeAssignment.findOneAndUpdate(
+          { tenantId: centreId, studentId, feeStructureId: courseStructure._id },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              studentId,
+              feeStructureId: courseStructure._id,
+              academicYearId: centreYear._id,
+              totalAmount: 30000,
+              dueDate: installments[installments.length - 1].dueDate,
+              installments,
+              status: paidTotal >= 30000 ? 'paid' : paidTotal > 0 ? 'partial' : 'unpaid',
+            },
+          },
+          { upsert: true, new: true, ...BYPASS_SC }
+        ).lean();
+        for (const p of payments) {
+          await FeePayment.findOneAndUpdate(
+            { tenantId: centreId, receiptNumber: p.receipt },
+            {
+              $setOnInsert: {
+                tenantId: centreId,
+                assignmentId: assignment._id,
+                studentId,
+                amount: p.amount,
+                paymentMethod: 'cash',
+                receiptNumber: p.receipt,
+                paymentDate: seedDay(p.dayOffset),
+                collectedBy: users.coachingOwner._id,
+                installmentIndex: p.index,
+              },
+            },
+            { upsert: true, ...BYPASS_SC }
+          );
+        }
+        return assignment;
+      };
+      const row = (label, amount, dueOffset, paidAmount = 0) => ({
+        label,
+        amount,
+        dueDate: seedDay(dueOffset),
+        paidAmount,
+        status: paidAmount >= amount ? 'paid' : paidAmount > 0 ? 'partial' : 'unpaid',
+      });
+      const dueSoon = await assignmentFor(
+        dueSoonId,
+        [
+          row('Installment 1', 10000, -30, 10000),
+          row('Installment 2', 10000, 3),
+          row('Installment 3', 10000, 60),
+        ],
+        [{ amount: 10000, index: 0, dayOffset: -35, receipt: 'RCP-SEED-DUESOON-1' }]
+      );
+      const overdue = await assignmentFor(
+        overdueId,
+        [
+          row('Installment 1', 10000, -14),
+          row('Installment 2', 10000, 30),
+          row('Installment 3', 10000, 60),
+        ],
+        []
+      );
+      const paidFull = await assignmentFor(
+        paidId,
+        [
+          row('Installment 1', 10000, -30, 10000),
+          row('Installment 2', 10000, -10, 10000),
+          row('Installment 3', 10000, 5, 10000),
+        ],
+        [
+          { amount: 10000, index: 0, dayOffset: -35, receipt: 'RCP-SEED-PAIDFULL-1' },
+          { amount: 10000, index: 1, dayOffset: -12, receipt: 'RCP-SEED-PAIDFULL-2' },
+          { amount: 10000, index: 2, dayOffset: -2, receipt: 'RCP-SEED-PAIDFULL-3' },
+        ]
+      );
+      centreFees = {
+        courseStructure: { _id: String(courseStructure._id) },
+        dueSoonAssignment: { _id: String(dueSoon._id), studentId: dueSoonId },
+        overdueAssignment: { _id: String(overdue._id), studentId: overdueId },
+        paidAssignment: { _id: String(paidFull._id), studentId: paidId },
+      };
+    }
+    if (spec.key === 'tuition') {
+      // A monthly tuition fee and one learner (no batch) on it since 10 days ago.
+      const monthly = await FeeStructure.findOneAndUpdate(
+        { tenantId: centreId, name: 'Monthly tuition', academicYearId: centreYear._id },
+        {
+          $setOnInsert: {
+            tenantId: centreId,
+            name: 'Monthly tuition',
+            academicYearId: centreYear._id,
+            applicableTo: 'student',
+            cycle: 'monthly',
+            components: [{ label: 'Monthly fee', amount: 1200 }],
+          },
+        },
+        { upsert: true, new: true, ...BYPASS_SC }
+      ).lean();
+      const planStudent = await Student.findOneAndUpdate(
+        { tenantId: centreId, admissionNo: 'TUITION-PLAN-1' },
+        {
+          $setOnInsert: {
+            tenantId: centreId,
+            admissionNo: 'TUITION-PLAN-1',
+            firstName: 'Plan',
+            lastName: 'Learner',
+            status: 'active',
+          },
+        },
+        { upsert: true, new: true, ...BYPASS_SC }
+      ).lean();
+      const plan = await FeeAssignment.findOneAndUpdate(
+        { tenantId: centreId, studentId: planStudent._id, billing: { $exists: true } },
+        {
+          $setOnInsert: {
+            tenantId: centreId,
+            studentId: planStudent._id,
+            feeStructureId: monthly._id,
+            academicYearId: centreYear._id,
+            totalAmount: 1200,
+            billing: {
+              segments: [
+                { feeStructureId: monthly._id, cycle: 'monthly', amount: 1200, from: seedDay(-10) },
+              ],
+              pauses: [],
+            },
+          },
+        },
+        { upsert: true, new: true, ...BYPASS_SC }
+      ).lean();
+      centreFees = {
+        monthlyStructure: { _id: String(monthly._id) },
+        planStudent: { _id: String(planStudent._id) },
+        planAssignment: { _id: String(plan._id) },
+      };
+    }
+
+    // Class sessions (TICKET-012 phase 3): a weekly timetable for the JEE batch, sessions
+    // generated for last week and this week by the real service, last week's marked held with
+    // attendance, and a few fixed one-offs the specs lean on. Idempotent upserts throughout.
+    let centreSessions;
+    if (spec.key === 'coaching') {
+      const jeeSection = batches['JEE 2027'].sectionId;
+      const slotDefs = [
+        // Physics twice on Mondays: two lectures of one subject on one day.
+        ['Physics', users.coachingTeacher, 1, '10:00', '11:00'],
+        ['Physics', users.coachingTeacher, 1, '16:00', '17:00'],
+        ['Chemistry', users.coachingOwner, 1, '11:00', '12:00'],
+        ['Maths', users.coachingTeacher, 3, '10:00', '11:00'],
+        ['Chemistry', users.coachingOwner, 5, '10:00', '11:00'],
+      ];
+      for (const [subjectName, teacher, dayOfWeek, startTime, endTime] of slotDefs) {
+        await Timetable.updateOne(
+          {
+            tenantId: centreId,
+            academicYearId: centreYear._id,
+            sectionId: jeeSection,
+            dayOfWeek,
+            periodNumber: periodNumberForStart(startTime),
+          },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              academicYearId: centreYear._id,
+              sectionId: jeeSection,
+              subjectId: centreSubjects[subjectName]._id,
+              teacherId: teacher._id,
+              dayOfWeek,
+              startTime,
+              endTime,
+            },
+          },
+          { upsert: true }
+        );
+      }
+
+      // Monday of last week through Sunday of this week, in the centre's calendar.
+      const dow = seedDay(0).getUTCDay();
+      const thisMonday = (offset) =>
+        seedDay(-((dow + 6) % 7) + offset)
+          .toISOString()
+          .slice(0, 10);
+      await generateSessions({
+        tenantId: centreId,
+        from: thisMonday(-7),
+        to: thisMonday(6),
+        createdBy: users.coachingOwner._id,
+      });
+
+      // Last week's lectures were held: everyone present except the first JEE learner.
+      const learnerObjectIds = batches['JEE 2027'].learnerIds;
+      const past = await ClassSession.find({
+        tenantId: centreId,
+        sectionId: jeeSection,
+        date: { $lt: seedDay(0) },
+        status: 'scheduled',
+      }).lean();
+      for (const session of past) {
+        await ClassSession.updateOne(
+          { _id: session._id, tenantId: centreId },
+          { $set: { status: 'held', heldAt: new Date(), topic: 'Seed lecture' } }
+        );
+        for (const [index, studentId] of learnerObjectIds.entries()) {
+          await AttendanceRecord.updateOne(
+            {
+              tenantId: centreId,
+              date: session.date,
+              entityType: 'student',
+              entityId: studentId,
+              subjectId: session.subjectId,
+              sessionId: session._id,
+            },
+            {
+              $setOnInsert: {
+                sectionId: jeeSection,
+                status: index === 0 && session.startTime === '10:00' ? 'absent' : 'present',
+                markedBy: users.coachingTeacher._id,
+              },
+            },
+            { upsert: true }
+          );
+        }
+      }
+
+      const oneOff = async (key, fields) => {
+        const doc = await ClassSession.findOneAndUpdate(
+          {
+            tenantId: centreId,
+            sectionId: jeeSection,
+            subjectId: centreSubjects.Maths._id,
+            date: fields.date,
+            startTime: fields.startTime,
+          },
+          {
+            $setOnInsert: {
+              teacherId: users.coachingTeacher._id,
+              endTime: fields.endTime,
+              kind: 'makeup',
+              ...fields.rest,
+            },
+          },
+          { upsert: true, new: true }
+        ).lean();
+        return { _id: String(doc._id), key };
+      };
+      // One cancelled lecture, and one still to be marked (the mark-session spec's target).
+      const cancelled = await oneOff('cancelled', {
+        date: seedDay(1),
+        startTime: '15:00',
+        endTime: '16:00',
+        rest: {
+          status: 'cancelled',
+          cancelReason: 'Teacher unwell',
+          cancelledAt: new Date(),
+          topic: 'Seed cancelled lecture',
+        },
+      });
+      const toMark = await oneOff('toMark', {
+        date: seedDay(0),
+        startTime: '06:00',
+        endTime: '07:00',
+        rest: { status: 'scheduled', topic: 'Seed lecture to mark' },
+      });
+      centreSessions = {
+        cancelled: { _id: cancelled._id },
+        toMark: { _id: toMark._id },
+        nextWeekFrom: thisMonday(7),
+        nextWeekTo: thisMonday(13),
+      };
+    }
+
+    // Test series (TICKET-012 phase 4). Coaching: three tests on the JEE batch (an empty draft,
+    // a published one with negative marking, an older published one) with results for its five
+    // learners, one absent; learner 1 holds a login. Tuition: one simple published test for two
+    // learners added to Class 9 Maths. Direct upserts, no service side effects.
+    let centreTests;
+    let centreAlerts;
+    const seedTest = async (batchSectionId, def) => {
+      const test = await Test.findOneAndUpdate(
+        { tenantId: centreId, sectionId: batchSectionId, title: def.title },
+        {
+          $setOnInsert: {
+            tenantId: centreId,
+            sectionId: batchSectionId,
+            title: def.title,
+            date: seedDay(def.dayOffset),
+            sections: def.sections,
+            negativeMarking: def.negativeMarking ?? { enabled: false, perWrong: 0, perCorrect: 1 },
+            status: def.status,
+            ...(def.status === 'published' && { publishedAt: new Date() }),
+          },
+        },
+        { upsert: true, new: true, ...BYPASS_SC }
+      ).lean();
+      for (const r of def.results ?? []) {
+        const marks = r.marks ?? [];
+        await TestResult.updateOne(
+          { tenantId: centreId, testId: test._id, studentId: r.studentId },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              sectionId: batchSectionId,
+              absent: Boolean(r.absent),
+              marks,
+              total: r.absent ? null : marks.reduce((sum, m) => sum + m.marks, 0),
+              remark: r.remark,
+            },
+          },
+          { upsert: true }
+        );
+      }
+      return { _id: String(test._id), title: def.title };
+    };
+    const marksOf = (...values) => values.map((marks, i) => ({ sectionKey: `s${i + 1}`, marks }));
+    if (spec.key === 'coaching') {
+      const jee = batches['JEE 2027'];
+      await Student.updateOne(
+        { tenantId: centreId, _id: jee.learnerIds[0] },
+        { $set: { userId: users.coachingLearner._id } }
+      );
+      const threeSubjects = [
+        { key: 's1', name: 'Physics', subjectId: centreSubjects.Physics._id, maxMarks: 100 },
+        { key: 's2', name: 'Chemistry', subjectId: centreSubjects.Chemistry._id, maxMarks: 100 },
+        { key: 's3', name: 'Maths', subjectId: centreSubjects.Maths._id, maxMarks: 100 },
+      ];
+      const [l1, l2, l3, l4, l5] = jee.learnerIds;
+      const draft = await seedTest(jee.sectionId, {
+        title: 'JEE Weekly Test 3 (draft)',
+        dayOffset: 2,
+        status: 'draft',
+        sections: threeSubjects,
+      });
+      const negative = await seedTest(jee.sectionId, {
+        title: 'JEE Mock 2 (negative marking)',
+        dayOffset: -3,
+        status: 'published',
+        sections: threeSubjects,
+        negativeMarking: { enabled: true, perWrong: 1, perCorrect: 4 },
+        results: [
+          { studentId: l1, marks: marksOf(82, 64, 71), remark: 'Chemistry needs work' },
+          { studentId: l2, marks: marksOf(90, 78, 85) },
+          { studentId: l3, marks: marksOf(60, 55, 58) },
+          { studentId: l4, marks: marksOf(-2, 20, 31) },
+          { studentId: l5, absent: true },
+        ],
+      });
+      const older = await seedTest(jee.sectionId, {
+        title: 'JEE Mock 1',
+        dayOffset: -17,
+        status: 'published',
+        sections: threeSubjects,
+        results: [
+          { studentId: l1, marks: marksOf(70, 60, 66) },
+          { studentId: l2, marks: marksOf(85, 80, 79) },
+          { studentId: l3, marks: marksOf(58, 61, 50) },
+          { studentId: l4, marks: marksOf(35, 30, 40) },
+          { studentId: l5, marks: marksOf(64, 59, 62) },
+        ],
+      });
+      centreTests = { draft, negative, older, learnerEmail: users.coachingLearner.email };
+
+      // Parent alerts (TICKET-012 phase 5): the JEE learners get a guardian email so absence
+      // and result alerts have someone to tell; Learner5 has opted out. Fields only, written
+      // every run, no ids or counts change.
+      for (const [i, id] of jee.learnerIds.entries()) {
+        await Student.updateOne(
+          { tenantId: centreId, _id: id },
+          {
+            $set: {
+              parentContacts: [
+                {
+                  name: `Parent of Learner${i + 1}`,
+                  relation: 'mother',
+                  email: `parent.learner${i + 1}@coaching.local`,
+                  isPrimary: true,
+                },
+              ],
+              ...(i === 4 && { alertsOptOut: true }),
+            },
+          }
+        );
+      }
+      centreAlerts = { optedOutLearnerId: l5, withParentLearnerIds: [l1, l2, l3, l4] };
+    }
+    if (spec.key === 'tuition') {
+      const batch = batches['Class 9 Maths'];
+      const learners = [];
+      for (const [i, firstName] of ['Tara', 'Tej'].entries()) {
+        const admissionNo = `TUITION-T${i + 1}`;
+        const learner = await Student.findOneAndUpdate(
+          { tenantId: centreId, admissionNo },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              admissionNo,
+              firstName,
+              lastName: 'Tuition',
+              sectionId: batch.sectionId,
+              status: 'active',
+              ...(i === 0 && { userId: users.tuitionLearner._id }),
+            },
+          },
+          { upsert: true, new: true, ...BYPASS_SC }
+        ).lean();
+        await Enrollment.findOneAndUpdate(
+          { tenantId: centreId, studentId: learner._id, sectionId: batch.sectionId },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              studentId: learner._id,
+              sectionId: batch.sectionId,
+              status: 'active',
+            },
+          },
+          { upsert: true, ...BYPASS_SC }
+        );
+        learners.push(learner._id);
+      }
+      const unit = await seedTest(batch.sectionId, {
+        title: 'Class 9 Maths Unit Test 1',
+        dayOffset: -5,
+        status: 'published',
+        sections: [{ key: 's1', name: 'Maths', maxMarks: 50 }],
+        results: [
+          { studentId: learners[0], marks: marksOf(41), remark: 'Good work' },
+          { studentId: learners[1], marks: marksOf(27) },
+        ],
+      });
+      centreTests = { unit, learnerEmail: users.tuitionLearner.email };
+    }
+
+    // Enquiry funnel (TICKET-012 phase 6). Coaching: six leads across the stages with follow-ups
+    // today and overdue (one is lost, one has a demo class booked tomorrow). Tuition: three.
+    // Upserts keyed on the phone, so a re-seed adds nothing; stage and notes are set on insert.
+    const leadDefs =
+      spec.key === 'coaching'
+        ? [
+            {
+              name: 'Aarav Mehta',
+              phone: '9000010001',
+              stage: 'new',
+              followUp: 0,
+              batch: 'JEE 2027',
+            },
+            {
+              name: 'Diya Nair',
+              phone: '9000010002',
+              stage: 'contacted',
+              followUp: -3,
+              batch: 'NEET 2027',
+            },
+            {
+              name: 'Kabir Singh',
+              phone: '9000010003',
+              stage: 'demo_scheduled',
+              followUp: 0,
+              batch: 'JEE 2027',
+              demo: true,
+            },
+            {
+              name: 'Ishita Rao',
+              phone: '9000010004',
+              stage: 'demo_done',
+              followUp: -1,
+              batch: 'JEE 2027',
+            },
+            {
+              name: 'Rohan Das',
+              phone: '9000010005',
+              stage: 'lost',
+              lostReason: 'Fees too high',
+              lostFromStage: 'contacted',
+            },
+            { name: 'Sneha Pillai', phone: '9000010006', stage: 'new', followUp: 2 },
+          ]
+        : spec.key === 'tuition'
+          ? [
+              { name: 'Meher Kapoor', phone: '9000020001', stage: 'new', followUp: 0 },
+              { name: 'Vihaan Joshi', phone: '9000020002', stage: 'contacted', followUp: -2 },
+              {
+                name: 'Anaya Bose',
+                phone: '9000020003',
+                stage: 'lost',
+                lostReason: 'Joined another tuition',
+                lostFromStage: 'new',
+              },
+            ]
+          : [];
+    let centreLeads;
+    if (leadDefs.length) {
+      centreLeads = {};
+      for (const def of leadDefs) {
+        const open = def.stage !== 'lost';
+        let demoSessionId;
+        if (def.demo) {
+          const demo = await ClassSession.findOneAndUpdate(
+            {
+              tenantId: centreId,
+              sectionId: batches[def.batch].sectionId,
+              subjectId: centreSubjects.Physics._id,
+              date: seedDay(1),
+              startTime: '17:30',
+            },
+            {
+              $setOnInsert: {
+                endTime: '18:30',
+                teacherId: users.coachingTeacher._id,
+                kind: 'demo',
+                status: 'scheduled',
+                topic: 'Free demo class',
+                createdBy: users.coachingOwner._id,
+              },
+            },
+            { upsert: true, new: true, ...BYPASS_SC }
+          ).lean();
+          demoSessionId = demo._id;
+        }
+        const lead = await Lead.findOneAndUpdate(
+          { tenantId: centreId, phone: def.phone },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              name: def.name,
+              phone: def.phone,
+              parentName: `Parent of ${def.name.split(' ')[0]}`,
+              source: 'call',
+              interest: def.batch ?? 'General enquiry',
+              stage: def.stage,
+              isOpen: open,
+              ...(def.batch && { batchId: batches[def.batch].classId }),
+              ...(def.followUp !== undefined && { nextFollowUpAt: seedDay(def.followUp) }),
+              ...(def.lostReason && {
+                lostReason: def.lostReason,
+                lostFromStage: def.lostFromStage,
+              }),
+              ...(demoSessionId && { demoSessionId }),
+              notes: [{ text: 'Seeded enquiry', kind: 'system', at: new Date() }],
+              createdBy: users[spec.key === 'coaching' ? 'coachingOwner' : 'tuitionOwner']._id,
+            },
+          },
+          { upsert: true, new: true, ...BYPASS_SC }
+        ).lean();
+        centreLeads[def.name] = { _id: String(lead._id), phone: def.phone, stage: def.stage };
+      }
+    }
+
+    centreTenants[spec.key] = {
+      _id: String(centreId),
+      subdomain: spec.key,
+      orgType: 'coaching_tuition_center',
+      year: { _id: String(centreYear._id) },
+      term: { _id: String(centreTerm._id) },
+      batches,
+      subjects: Object.fromEntries(
+        Object.entries(centreSubjects).map(([n, sub]) => [n, { _id: String(sub._id) }])
+      ),
+      ...(centreFees && { fees: centreFees }),
+      ...(centreSessions && { sessions: centreSessions }),
+      ...(centreTests && { tests: centreTests }),
+      ...(centreAlerts && { alerts: centreAlerts }),
+      ...(centreLeads && { leads: centreLeads }),
+    };
+  }
+
   // ── College enquiries (Career Catalyst landing page) ───────────────────────
   // One new, one already contacted: the /enquiries page and its status filter
   // have something to show without an e2e run submitting its own form first.
@@ -2652,7 +3517,13 @@ async function run() {
   }
 
   // Tenants that survived a no-wipe re-seed from before org codes existed.
-  for (const id of [tenantId, secondTenantId, tuitionTenantId, studyTenantId]) {
+  for (const id of [
+    tenantId,
+    secondTenantId,
+    tuitionTenantId,
+    studyTenantId,
+    ...Object.values(centreTenants).map((c) => c._id),
+  ]) {
     await ensureOrgCode(id);
   }
 
@@ -2670,6 +3541,10 @@ async function run() {
       subdomain: 'tuitioncenter',
       orgType: 'coaching_tuition_center',
     },
+    // Coaching / tuition centres (TICKET-012): batches, learners and the Ongoing year/term.
+    coachingTenant: centreTenants.coaching,
+    tuitionProfileTenant: centreTenants.tuition,
+    coachingNewTenant: centreTenants.coachingnew,
     studyTenant: {
       _id: studyTenantId.toString(),
       subdomain: 'studycenter',

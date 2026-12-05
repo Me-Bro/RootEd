@@ -43,3 +43,18 @@ export const peekAdmissionNo = (tenantId) =>
 export const allocateEmployeeId = (tenantId) =>
   allocate(tenantId, EMPLOYEE_KEY, employeeTaken(tenantId));
 export const peekEmployeeId = (tenantId) => peek(tenantId, EMPLOYEE_KEY, employeeTaken(tenantId));
+
+// Creates the student, drawing the next free admission number when `autoNumber`.
+export async function createStudentNumbered(tenantId, fields, autoNumber) {
+  for (let attempt = 0; ; attempt++) {
+    if (autoNumber) fields.admissionNo = await allocateAdmissionNo(tenantId);
+    try {
+      return await Student.create({ tenantId, ...fields });
+    } catch (err) {
+      // Two desks taking the same number at once: the unique index decides and
+      // the loser draws the next one. A typed number is a real conflict.
+      const onAdmissionNo = err.code === 11000 && err.keyPattern?.admissionNo;
+      if (!(autoNumber && onAdmissionNo && attempt < 5)) throw err;
+    }
+  }
+}

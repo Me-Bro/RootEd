@@ -7,23 +7,15 @@ import { markBounced } from './emailBounce.service.js';
 import { EmailLog } from '../models/EmailLog.js';
 import { monitoringConnection } from '../config/monitoringDb.js';
 import { logger } from '../utils/logger.js';
+import { escapeHtml } from '../utils/escapeHtml.js';
 
 let smtpTransporter = null;
 if (env.EMAIL_PROVIDER === 'smtp') {
   smtpTransporter = createSmtpTransport();
 }
 
-const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-
-/**
- * Escapes a value for interpolation into an email body. sanitizeBody() cleans
- * request *input*; this is output encoding, which is what actually stops an
- * org name or a person's name from injecting markup into somebody else's
- * inbox. Every template below routes user-supplied values through it.
- */
-export function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
-}
+// Output encoding for every template below; lives in utils so pure templates can share it.
+export { escapeHtml };
 
 function dispatch({ to, subject, html }) {
   if (env.EMAIL_PROVIDER === 'console') return sendViaConsole({ to, subject, html });

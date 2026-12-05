@@ -1,4 +1,9 @@
-import { ORG_TYPE_CONFIG } from '../constants/index.js';
+import {
+  ORG_TYPE_CONFIG,
+  CENTRE_PROFILES,
+  DEFAULT_CENTRE_PROFILE,
+  PROFILE_FEATURES,
+} from '../constants/index.js';
 
 function resolveConfig(orgType) {
   return ORG_TYPE_CONFIG[orgType] ?? ORG_TYPE_CONFIG.school;
@@ -39,4 +44,39 @@ export function hasSeats(orgType) {
 // they usually carry an existing register. Add an orgType here to switch it on.
 export function hasAutoNumbers(orgType) {
   return orgType === 'study_center' || orgType === 'coaching_tuition_center';
+}
+
+// True only for coaching and tuition centers (one org type, two profiles). Gates the
+// batch, session, test and enquiry features built for them; never use hasSeats or
+// isBatchOrgType for that, since study centers satisfy those.
+export function hasCoachingOrg(orgType) {
+  return orgType === 'coaching_tuition_center';
+}
+
+// True where a batch is the only tier: a Class that keeps exactly one hidden Section
+// mirroring it (services/batch.service.js). Study centers and coaching/tuition centers.
+export function hasOneTierBatches(orgType) {
+  return hasSeats(orgType) || hasCoachingOrg(orgType);
+}
+
+// The profile of a tenant-like object ({ orgType, settings }). Null for any org type that
+// has no profile; an unsaved or unknown value falls back to the default (coaching).
+export function resolveCentreProfile(tenant) {
+  if (!hasCoachingOrg(tenant?.orgType)) return null;
+  const saved = tenant?.settings?.centre?.profile;
+  return CENTRE_PROFILES.includes(saved) ? saved : DEFAULT_CENTRE_PROFILE;
+}
+
+// True when the tenant's profile switches the feature `key` on. Always false outside
+// coaching_tuition_center and for a key PROFILE_FEATURES does not list.
+export function hasFeature(tenant, key) {
+  const profile = resolveCentreProfile(tenant);
+  return profile !== null && PROFILE_FEATURES[profile].includes(key);
+}
+
+// True where a fee structure may bill every month or week (`cycle`): study centers, and
+// coaching/tuition centers on the tuition profile. Takes a tenant-like object
+// ({ orgType, settings }) because the answer depends on the profile, not the org type alone.
+export function hasCycleBilling(tenant) {
+  return hasSeats(tenant?.orgType) || hasFeature(tenant, 'cycleBilling');
 }

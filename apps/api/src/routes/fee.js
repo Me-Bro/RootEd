@@ -5,6 +5,8 @@ import { parse } from 'csv-parse/sync';
 import { authenticate } from '../middleware/authenticate.js';
 import { requirePermission, userHasPermission } from '../middleware/requirePermission.js';
 import { requireSeatsOrg } from '../middleware/requireSeatsOrg.js';
+import { requireCycleBilling } from '../middleware/requireCycleBilling.js';
+import { requireCoachingOrg, requireFeature } from '../middleware/requireCoachingOrg.js';
 import { validate } from '../middleware/validate.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { FeeStructure } from '../models/FeeStructure.js';
@@ -24,6 +26,7 @@ import {
   refundPayment,
 } from '../services/fee.service.js';
 import { sellPlan, voidSale } from '../services/sale.service.js';
+import { previewExitRefund, applyExitRefund } from '../services/exitRefund.service.js';
 import {
   addOneOff,
   findAssignableStructure,
@@ -54,6 +57,7 @@ import {
   calculateEffectiveTotal,
   canWaiveAssignment,
 } from '../utils/feeCalculations.js';
+import { changesPrice } from '../utils/priceFreeze.js';
 import { parseFeeStructureImportRow } from '../utils/feeImportParser.js';
 import {
   createFeeStructureSchema,
@@ -70,13 +74,15 @@ import {
   refundFeePaymentSchema,
   saleSchema,
   voidSaleSchema,
+  exitRefundQuerySchema,
+  exitRefundSchema,
   entitlementQuerySchema,
   dayRangeQuerySchema,
   financeMonthQuerySchema,
   pendingFeesQuerySchema,
   expiringQuerySchema,
 } from '@rooted/shared/schemas';
-import { hasSeats } from '@rooted/shared/utils';
+import { hasSeats, hasCycleBilling, hasFeature } from '@rooted/shared/utils';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -118,7 +124,7 @@ router.post(
       if (req.body.plan && !hasSeats(req.tenant.orgType)) {
         return res.status(400).json({ error: 'Plans are only available for study centers' });
       }
-      if (req.body.cycle && !hasSeats(req.tenant.orgType)) {
+      if (req.body.cycle && !hasCycleBilling(req.tenant)) {
         return res
           .status(400)
           .json({ error: 'Billing cycles are only available for study centers' });
@@ -133,11 +139,13 @@ router.post(
 
       // Study centers assign a structure per learner (from the student form), never
       // to the roster: the stored scope is always 'student' there.
+      // A cycle structure is per learner everywhere (the schema already forces it).
       const seats = hasSeats(req.tenant.orgType);
+      const perLearner = seats || Boolean(req.body.cycle);
       const structure = await FeeStructure.create({
         tenantId,
         ...req.body,
-        ...(seats ? { applicableTo: 'student' } : {}),
+        ...(perLearner ? { applicableTo: 'student' } : {}),
       });
 
       await auditLog({
@@ -150,7 +158,7 @@ router.post(
       });
 
       let autoAssign = { created: 0, skipped: 0 };
-      if (!seats && (structure.applicableTo === 'all' || structure.applicableTo === 'class')) {
+      if (!perLearner && (structure.applicableTo === 'all' || structure.applicableTo === 'class')) {
         const studentIds = await resolveStudentIdsForStructure(structure, tenantId);
         autoAssign = await assignFeesToStudents({
           studentIds,
@@ -176,7 +184,31 @@ router.patch(
       const before = await FeeStructure.findOne({ _id: req.params.id, tenantId }).lean();
       if (!before) return res.status(404).json({ error: 'Not found' });
 
-      const update = { ...req.body };
+      const { override, overrideReason, ...update } = req.body;
+
+      // Coaching profile: a price that already has assignments is frozen (MoE guideline:
+      // no mid-course fee increase). A new structure is the way to change a price; the
+      // owner may override with a reason, which is audited.
+      let overridden = false;
+      if (hasFeature(req.tenant, 'priceFreeze') && changesPrice(before, update)) {
+        const assigned = await FeeAssignment.exists({ tenantId, feeStructureId: before._id });
+        if (assigned) {
+          if (!override) {
+            return res.status(409).json({
+              error:
+                'This fee has already been assigned to learners. Under the coaching guidelines a fee is not changed mid-course: create a new fee structure instead.',
+              code: 'PRICE_FROZEN',
+            });
+          }
+          if (!(await userHasPermission(req, 'tenant:admin'))) {
+            return res.status(403).json({ error: 'Only the owner may override the price freeze' });
+          }
+          if (!overrideReason) {
+            return res.status(400).json({ error: 'A reason is required to override the freeze' });
+          }
+          overridden = true;
+        }
+      }
       if (update.plan) {
         if (!hasSeats(req.tenant.orgType)) {
           return res.status(400).json({ error: 'Plans are only available for study centers' });
@@ -190,7 +222,7 @@ router.patch(
       // Same rules as create for a billing cycle: study centers only, per learner, and
       // never together with a plan or installments.
       const cycle = update.cycle ?? before.cycle;
-      if (update.cycle && !hasSeats(req.tenant.orgType)) {
+      if (update.cycle && !hasCycleBilling(req.tenant)) {
         return res
           .status(400)
           .json({ error: 'Billing cycles are only available for study centers' });
@@ -212,10 +244,11 @@ router.patch(
       await auditLog({
         actorId: req.user.sub,
         tenantId: tenantId.toString(),
-        action: 'feeStructure.update',
+        action: overridden ? 'feeStructure.priceOverride' : 'feeStructure.update',
         target: { model: 'FeeStructure', id: doc._id },
         before,
-        after: doc.toObject(),
+        // AuditLog has no reason column: the owner's reason travels in `after`.
+        after: overridden ? { ...doc.toObject(), overrideReason } : doc.toObject(),
         ip: req.ip,
       });
 
@@ -462,13 +495,13 @@ router.get('/assignments', requirePermission('fees:read'), async (req, res, next
   }
 });
 
-// Study centers: put a learner on a fee structure. A structure with a billing cycle
-// sets (or changes) the learner's one fee plan from `startDate` (default today); any
+// Study and tuition centers: put a learner on a fee structure. A structure with a billing
+// cycle sets (or changes) the learner's one fee plan from `startDate` (default today); any
 // other structure is a one-off fee added alongside it. Plans sold at the desk are not
 // assignable here.
 router.put(
   '/students/:studentId/structure',
-  requireSeatsOrg,
+  requireCycleBilling,
   requirePermission('fees:write'),
   validate(setStudentFeeStructureSchema),
   async (req, res, next) => {
@@ -530,12 +563,12 @@ router.put(
   }
 );
 
-// Study centers: a learner's fee plan and its ledger, computed now. Days are the
+// Cycle billing (study and tuition centers): a learner's fee plan and its ledger, computed now. Days are the
 // centre's calendar days (YYYY-MM-DD); `to` and `endedOn` are the first day not
 // billed. `{ plan: null }` when the learner has no plan.
 router.get(
   '/students/:studentId/billing',
-  requireSeatsOrg,
+  requireCycleBilling,
   requirePermission('fees:read'),
   async (req, res, next) => {
     try {
@@ -583,11 +616,11 @@ router.get(
   }
 );
 
-// Study centers, owner only: pause a learner's billing from a day (today or earlier).
+// Cycle billing, owner only: pause a learner's billing from a day (today or earlier).
 // Paused days are not billed and the learner's seats are freed for others.
 router.post(
   '/students/:studentId/pause',
-  requireSeatsOrg,
+  requireCycleBilling,
   requirePermission('tenant:admin'),
   validate(pauseBillingSchema),
   async (req, res, next) => {
@@ -613,11 +646,11 @@ router.post(
   }
 );
 
-// Study centers, owner only: resume a paused learner's billing from a day, optionally
+// Cycle billing, owner only: resume a paused learner's billing from a day, optionally
 // giving them a seat in a shift again.
 router.post(
   '/students/:studentId/resume',
-  requireSeatsOrg,
+  requireCycleBilling,
   requirePermission('tenant:admin'),
   validate(resumeBillingSchema),
   async (req, res, next) => {
@@ -645,10 +678,10 @@ router.post(
   }
 );
 
-// Study centers: remove a one-off fee from a learner while nothing is paid against it.
+// Cycle billing: remove a one-off fee from a learner while nothing is paid against it.
 router.delete(
   '/students/:studentId/assignments/:id',
-  requireSeatsOrg,
+  requireCycleBilling,
   requirePermission('fees:write'),
   async (req, res, next) => {
     try {
@@ -864,6 +897,108 @@ router.post(
       });
 
       res.json(payment);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// -- Coaching exit refund ------------------------------------------------------
+
+const exitRefundGate = [
+  requireCoachingOrg,
+  requireFeature('refunds', 'Exit refunds are available for the Coaching profile'),
+];
+
+// What a learner leaving now (or on `exitDate`) would get back, pro rata by the days of
+// the batch they used. Writes nothing.
+router.get(
+  '/students/:studentId/exit-refund',
+  ...exitRefundGate,
+  requirePermission('fees:read'),
+  async (req, res, next) => {
+    try {
+      const { exitDate, sectionId, assignmentId } = exitRefundQuerySchema.parse(req.query);
+      const { payments, ...preview } = await previewExitRefund({
+        tenant: req.tenant,
+        studentId: req.params.studentId,
+        exitDay: exitDate,
+        sectionId,
+        assignmentId,
+      });
+      res.json({ ...preview, paymentCount: payments.length });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Confirm it: refunds the payments, ends the enrolment as dropped, audits. A request
+// past the 10-day window still works and says `outsideWindow: true`.
+router.post(
+  '/students/:studentId/exit-refund',
+  ...exitRefundGate,
+  requirePermission('fees:write'),
+  validate(exitRefundSchema),
+  async (req, res, next) => {
+    try {
+      const tenantId = req.tenant._id;
+      const { studentId } = req.params;
+      const { exitDate, sectionId, assignmentId, reason } = req.body;
+      const result = await applyExitRefund({
+        tenant: req.tenant,
+        studentId,
+        exitDay: exitDate,
+        sectionId,
+        assignmentId,
+        reason,
+        actorId: req.user.sub,
+      });
+
+      const audit = (action, target, after) =>
+        auditLog({
+          actorId: req.user.sub,
+          tenantId: tenantId.toString(),
+          action,
+          target,
+          studentId,
+          after,
+          ip: req.ip,
+        });
+      for (const payment of result.refunded) {
+        await audit(
+          'feePayment.refund',
+          { model: 'FeePayment', id: payment._id },
+          { ...payment.toObject(), exitRefund: true }
+        );
+      }
+      if (result.retained) {
+        await audit(
+          'feePayment.exitRetained',
+          { model: 'FeePayment', id: result.retained._id },
+          result.retained.toObject()
+        );
+      }
+      await audit(
+        'student.exitRefund',
+        { model: 'Enrollment', id: result.enrollmentId },
+        {
+          exitDay: result.exitDay,
+          paid: result.paid,
+          consumed: result.consumed,
+          refunded: result.refundable,
+          retained: result.retained?.amount ?? 0,
+          outsideWindow: result.outsideWindow,
+          reason,
+        }
+      );
+
+      const { refunded, retained, ...summary } = result;
+      res.json({
+        ...summary,
+        refundedPaymentIds: refunded.map((p) => p._id),
+        retainedPaymentId: retained?._id ?? null,
+      });
     } catch (err) {
       next(err);
     }

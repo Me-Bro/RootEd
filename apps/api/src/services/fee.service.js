@@ -186,7 +186,10 @@ export async function recordPayment({
 
   // The receipt names the organization that issued it; a cycle plan also needs the
   // centre's calendar to know what is due.
-  const tenant = await Tenant.findById(tenantId, 'name timezone profile').lean();
+  const tenant = await Tenant.findById(
+    tenantId,
+    'name timezone profile settings.centre.registrationNo'
+  ).lean();
   const billing = isBillingAssignment(assignment);
 
   let remaining;
@@ -264,6 +267,7 @@ export async function recordPayment({
       profile: tenant?.profile,
       logo: await loadReportCardLogo(tenant?.profile?.logoKey),
       timezone: tenant?.timezone,
+      registrationNo: tenant?.settings?.centre?.registrationNo,
       coversFrom: assignment.coversFrom,
       coversTo: assignment.coversTo,
       ...billingContext,
@@ -335,6 +339,7 @@ async function generateReceiptPdf({
       coversFrom: receiptContext.coversFrom,
       coversTo: receiptContext.coversTo,
       timezone: receiptContext.timezone,
+      registrationNo: receiptContext.registrationNo,
     });
 
     drawReceipt(doc, view, receiptContext.logo);

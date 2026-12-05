@@ -51,9 +51,14 @@ const { default: walkInRouter } = await import('../routes/walkins.js');
 const { default: seatsRouter } = await import('../routes/seats.js');
 const { default: visitsRouter } = await import('../routes/visits.js');
 const { default: studentHistoryRouter } = await import('../routes/studentHistory.js');
+const { default: sessionsRouter } = await import('../routes/sessions.js');
+const { default: testsRouter } = await import('../routes/tests.js');
+const { default: leadsRouter } = await import('../routes/leads.js');
 const { default: feeRouter } = await import('../routes/fee.js');
 const { default: expenseRouter } = await import('../routes/expense.js');
 const { requireSeatsOrg, rejectSeatsOrg } = await import('../middleware/requireSeatsOrg.js');
+const { requireCycleBilling } = await import('../middleware/requireCycleBilling.js');
+const { requireCoachingOrg } = await import('../middleware/requireCoachingOrg.js');
 const { signAccessToken, hashPassword } = await import('../services/auth.service.js');
 const { errorHandler } = await import('../middleware/errorHandler.js');
 
@@ -61,10 +66,17 @@ const { errorHandler } = await import('../middleware/errorHandler.js');
 const MOUNTS = [
   ['/me', meRouter],
   ['/academic', academicRouter],
+  // Right after the academic router, as in app.js: gated per route, never at router level.
+  ['/academic', testsRouter],
+  // Before the study-center routers, as in app.js: their router-level gate answers any path
+  // that reaches them.
+  ['/academic', sessionsRouter],
   ['/academic', walkInRouter],
   ['/academic', seatsRouter],
   ['/academic', visitsRouter],
   ['/academic', studentHistoryRouter],
+  // Its own prefix, as in app.js: every route carries the gate itself.
+  ['/leads', leadsRouter],
   ['/expense', expenseRouter],
   ['/fee', feeRouter],
 ];
@@ -86,8 +98,13 @@ function discover(router, prefix) {
     const gates = [];
     if (routerGated || handles.includes(requireSeatsOrg)) gates.push('seats');
     if (handles.includes(rejectSeatsOrg)) gates.push('reject');
+    if (handles.includes(requireCycleBilling)) gates.push('cycle');
+    if (handles.includes(requireCoachingOrg)) gates.push('coaching');
     for (const method of Object.keys(layer.route.methods)) {
-      found.push({ key: `${method.toUpperCase()} ${prefix}${layer.route.path}`, gates });
+      found.push({
+        key: `${method.toUpperCase()} ${prefix}${layer.route.path === '/' ? '' : layer.route.path}`,
+        gates,
+      });
     }
   }
   return found;
@@ -103,7 +120,6 @@ const gatedKeys = (gate) =>
 // Reviewed lists. Changing a gate means changing this list in the same commit, on purpose.
 const SEATS_ONLY_ROUTES = [
   'DELETE /academic/seats/:id',
-  'DELETE /fee/students/:studentId/assignments/:id',
   'GET /academic/seat-allocations',
   'GET /academic/seats',
   'GET /academic/seats/availability',
@@ -123,7 +139,6 @@ const SEATS_ONLY_ROUTES = [
   'GET /fee/reports/finance-overview',
   'GET /fee/reports/monthly-collection',
   'GET /fee/reports/pending',
-  'GET /fee/students/:studentId/billing',
   'GET /me/seat',
   'PATCH /academic/seat-allocations/:id',
   'PATCH /academic/seats/:id',
@@ -137,12 +152,56 @@ const SEATS_ONLY_ROUTES = [
   'POST /academic/walk-ins/:id/erase-contact',
   'POST /fee/sales',
   'POST /fee/sales/:id/void',
+  'POST /me/visits/scan',
+];
+// Cycle billing: study centers, and coaching/tuition centers on the tuition profile.
+const CYCLE_BILLING_ROUTES = [
+  'DELETE /fee/students/:studentId/assignments/:id',
+  'GET /fee/students/:studentId/billing',
   'POST /fee/students/:studentId/pause',
   'POST /fee/students/:studentId/resume',
-  'POST /me/visits/scan',
   'PUT /fee/students/:studentId/structure',
 ];
 const ROLL_CALL_ONLY_ROUTES = ['POST /academic/attendance'];
+// Coaching and tuition centers only (requireCoachingOrg): sessions and per-lecture attendance
+// (phase 3), the exit refund (phase 2), the test series (phase 4) and the enquiry funnel
+// (phase 6, /leads). Sorted below.
+const COACHING_ONLY_ROUTES = [
+  'GET /leads',
+  'GET /leads/:id',
+  'GET /leads/followups',
+  'GET /leads/report',
+  'PATCH /leads/:id',
+  'POST /leads',
+  'POST /leads/:id/admit',
+  'POST /leads/:id/demo',
+  'POST /leads/:id/erase-contact',
+  'POST /leads/:id/notes',
+  'POST /leads/:id/stage',
+  'GET /academic/tests',
+  'GET /academic/tests/:id',
+  'GET /academic/tests/:id/leaderboard',
+  'GET /academic/tests/:id/results',
+  'GET /academic/tests/:id/summary',
+  'GET /me/tests',
+  'PATCH /academic/tests/:id',
+  'POST /academic/tests',
+  'POST /academic/tests/:id/publish',
+  'POST /academic/tests/:id/unpublish',
+  'PUT /academic/tests/:id/results',
+  'GET /academic/attendance/missed',
+  'GET /academic/sessions',
+  'GET /academic/sessions/:id',
+  'GET /academic/sessions/workload',
+  'GET /fee/students/:studentId/exit-refund',
+  'GET /me/sessions',
+  'PATCH /academic/sessions/:id/cancel',
+  'POST /academic/sessions',
+  'POST /academic/sessions/:id/attendance',
+  'POST /academic/sessions/generate',
+  'POST /fee/students/:studentId/exit-refund',
+].sort();
+const NON_COACHING_ORGS = ['school', 'college', 'study_center'];
 
 const tenants = {};
 const tokens = {};
@@ -245,6 +304,34 @@ describe('which routes carry a gate', () => {
     expect(gatedKeys('seats')).toEqual(SEATS_ONLY_ROUTES);
   });
 
+  test('the cycle-billing routes are exactly the reviewed list', () => {
+    expect(gatedKeys('cycle')).toEqual(CYCLE_BILLING_ROUTES);
+  });
+
+  test('the coaching-only routes are exactly the reviewed list', () => {
+    expect(gatedKeys('coaching')).toEqual(COACHING_ONLY_ROUTES);
+  });
+
+  test.each([
+    ['sessions', sessionsRouter],
+    ['tests', testsRouter],
+    ['leads', leadsRouter],
+  ])(
+    'every route of the %s router carries the gate on the route itself, so a new route cannot miss it',
+    (_n, router) => {
+      const routes = router.stack.filter((l) => l.route);
+      expect(routes.length).toBeGreaterThan(0);
+      // Never a router-level gate: it would answer for the study-center routers' paths.
+      expect(router.stack.some((l) => !l.route && l.handle === requireCoachingOrg)).toBe(false);
+      for (const layer of routes) {
+        expect({
+          path: layer.route.path,
+          gated: layer.route.stack.some((l) => l.handle === requireCoachingOrg),
+        }).toEqual({ path: layer.route.path, gated: true });
+      }
+    }
+  );
+
   test('the roll-call-only routes are exactly the reviewed list', () => {
     expect(gatedKeys('reject')).toEqual(ROLL_CALL_ONLY_ROUTES);
   });
@@ -287,6 +374,66 @@ describe('seats-only routes', () => {
       expect(res.body.error).not.toBe(GATE_MESSAGE);
     }
   );
+});
+
+describe('coaching-only routes', () => {
+  test.each(COACHING_ONLY_ROUTES.map((key) => [key]))(
+    '%s is refused for school, college and study center, open to a coaching center',
+    async (key) => {
+      for (const orgType of NON_COACHING_ORGS) {
+        const res = await call(key, orgType);
+        expect({ orgType, status: res.status, error: res.body.error }).toEqual({
+          orgType,
+          status: 403,
+          error: GATE_MESSAGE,
+        });
+      }
+      const centre = await call(key, 'coaching_tuition_center');
+      expect(centre.body.error).not.toBe(GATE_MESSAGE);
+    }
+  );
+});
+
+describe('cycle-billing routes', () => {
+  // A default coaching center is on the coaching profile, which has no cycle billing.
+  test.each(CYCLE_BILLING_ROUTES.map((key) => [key]))(
+    '%s is refused for school, college and a coaching-profile center, open to a study center',
+    async (key) => {
+      for (const orgType of OTHER_ORGS) {
+        const res = await call(key, orgType);
+        expect({ orgType, status: res.status, error: res.body.error }).toEqual({
+          orgType,
+          status: 403,
+          error: GATE_MESSAGE,
+        });
+      }
+      const centre = await call(key, 'study_center');
+      expect(centre.body.error).not.toBe(GATE_MESSAGE);
+    }
+  );
+
+  test('the gate lets a tuition-profile center through and refuses every other tenant shape', () => {
+    const run = (tenant) => {
+      const next = jest.fn();
+      requireCycleBilling({ tenant }, {}, next);
+      return next.mock.calls[0][0];
+    };
+    const centre = (profile) => ({
+      orgType: 'coaching_tuition_center',
+      settings: profile ? { centre: { profile } } : {},
+    });
+    expect(run(undefined)).toMatchObject({ status: 400 });
+    expect(run(centre('tuition'))).toBeUndefined();
+    expect(run({ orgType: 'study_center' })).toBeUndefined();
+    for (const tenant of [
+      centre('coaching'),
+      centre(),
+      { orgType: 'school' },
+      { orgType: 'college' },
+    ]) {
+      expect(run(tenant)).toMatchObject({ status: 403 });
+    }
+  });
 });
 
 describe('roll-call-only routes', () => {

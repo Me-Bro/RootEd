@@ -41,7 +41,15 @@ test('the notice is built from the create response', () => {
     email: 'a@x.in',
     loginError: undefined,
     feeError: 'x',
+    warnings: undefined,
   });
   assert.equal(noticeFromCreated(null), null);
   assert.equal(noticeFromCreated({}), null);
+});
+
+test('an under-16 warning becomes a message key and never replaces the main sentence', () => {
+  const m = addedMessage({ name: 'Kid', warnings: ['under_16'] });
+  assert.equal(m.key, 'academic.students.addedGeneric');
+  assert.deepEqual(m.warningKeys, ['academic.students.warning_under_16']);
+  assert.deepEqual(addedMessage({ name: 'A B' }).warningKeys, []);
 });

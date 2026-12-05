@@ -172,13 +172,16 @@ describe('study-center provisioning', () => {
   });
 
   test.each(['school', 'college', 'coaching_tuition_center'])(
-    'a %s gets neither the front_desk role nor an academic year',
+    'a %s does not get the front_desk role',
     async (orgType) => {
       const tenant = await provision(orgType, `prov-${orgType.replace('_', '-')}`);
 
       const roles = await Role.find({ tenantId: tenant._id }).lean();
       expect(roles.map((r) => r.templateKey)).not.toContain('front_desk');
-      expect(await AcademicYear.countDocuments({ tenantId: tenant._id })).toBe(0);
+      // A coaching or tuition center gets the Ongoing year (and a term); see
+      // coachingProvisioning.test.js. A school or college makes its own.
+      const years = await AcademicYear.countDocuments({ tenantId: tenant._id });
+      expect(years).toBe(orgType === 'coaching_tuition_center' ? 1 : 0);
     }
   );
 });

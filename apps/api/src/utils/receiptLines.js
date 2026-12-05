@@ -119,6 +119,7 @@ export function buildReceiptView({
   coversFrom,
   coversTo,
   timezone = 'Asia/Kolkata',
+  registrationNo,
 }) {
   const a = profile?.address ?? {};
   const cityLine =
@@ -142,7 +143,9 @@ export function buildReceiptView({
     organization: tenantName || null,
     address,
     contact,
-    registrationNumber: profile?.registrationNumber || null,
+    // The centre's own registration number (a coaching/tuition centre sets it in its centre
+    // settings) wins; the organization profile's is the fallback. Never both.
+    registrationNumber: registrationNo || profile?.registrationNumber || null,
     meta: [
       ['Receipt No', receiptNumber],
       ['Date', formatDay(paymentDate, timezone)],

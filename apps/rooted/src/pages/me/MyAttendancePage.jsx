@@ -5,12 +5,13 @@ import { PageHeader } from '../../components/ui/PageHeader.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
 import { DataTable, TableRow, TableCell } from '../../components/ui/DataTable.jsx';
 import { formatDate } from '../../utils/intl.js';
+import { collapseLectureDays } from '../../utils/studentHome.js';
 
 export default function MyAttendancePage() {
   const { t } = useTranslation();
 
   const {
-    data: records = [],
+    data: rows = [],
     isLoading,
     isError,
     refetch,
@@ -19,6 +20,8 @@ export default function MyAttendancePage() {
     queryFn: () => api.get('/me/attendance').then((r) => r.data),
   });
 
+  // One row per day: a coaching learner has a row per lecture (see collapseLectureDays).
+  const records = collapseLectureDays(rows).sort((a, b) => new Date(b.date) - new Date(a.date));
   const present = records.filter((r) => r.status === 'present' || r.status === 'late').length;
   const pct = records.length > 0 ? Math.round((present / records.length) * 100) : null;
 

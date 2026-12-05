@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { hasSeats, hasAutoNumbers } from '@rooted/shared/utils';
+import { hasSeats, hasAutoNumbers, hasOneTierBatches } from '@rooted/shared/utils';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight } from 'lucide-react';
 import api from '../../lib/api.js';
@@ -27,6 +27,7 @@ import { useAuth } from '../../contexts/useAuth.js';
 import { localDayString } from '../../utils/studyCenter.js';
 import { earliestStartDay } from '../../utils/feePlan.js';
 import { noticeFromCreated } from '../../utils/studentAdded.js';
+import { coachingBatchSubtitle } from '../../utils/coachingBatch.js';
 
 const LAST_SECTION_KEY = 'students:lastSectionId';
 
@@ -40,8 +41,10 @@ function AddStudentModal({ open, onOpenChange, onAdded, sections, classes, canCr
   const [showCreateSection, setShowCreateSection] = useState(false);
   const [form, setForm] = useState(() => formFromStudent({}, orgType));
   const [error, setError] = useState('');
-  // Study-center-only layout (single-tier batch, fee structure on the form).
+  // Study-center-only layout (fee structure on the form).
   const autoAdmission = hasSeats(orgType);
+  // One tier (the batch) for study, coaching and tuition centers: "Batch", not "Section".
+  const batchLabels = hasOneTierBatches(orgType);
   // Study, coaching and tuition centers number learners themselves; double-click
   // switches to typing.
   const autoNumber = hasAutoNumbers(orgType);
@@ -142,7 +145,7 @@ function AddStudentModal({ open, onOpenChange, onAdded, sections, classes, canCr
           />
           <div className="flex flex-col gap-1.5">
             <label htmlFor="student-section" className="text-sm font-medium">
-              {autoAdmission ? t('academic.students.batch') : t('academic.students.section')}
+              {batchLabels ? t('academic.students.batch') : t('academic.students.section')}
             </label>
             <select
               id="student-section"
@@ -153,7 +156,7 @@ function AddStudentModal({ open, onOpenChange, onAdded, sections, classes, canCr
               className={selectCls}
             >
               <option value="">
-                {autoAdmission
+                {batchLabels
                   ? t('academic.students.selectBatch')
                   : t('academic.students.selectSection')}
               </option>
@@ -164,13 +167,13 @@ function AddStudentModal({ open, onOpenChange, onAdded, sections, classes, canCr
               ))}
               {canCreateSection ? (
                 <option value={NEW_SECTION}>
-                  {autoAdmission
+                  {batchLabels
                     ? t('academic.students.newBatchOption')
                     : t('academic.students.newSectionOption')}
                 </option>
               ) : (
                 <option disabled>
-                  {autoAdmission
+                  {batchLabels
                     ? t('academic.students.askAdminCreateBatch')
                     : t('academic.students.askAdminCreateSection')}
                 </option>
@@ -511,7 +514,8 @@ export default function StudentsPage() {
             onSelectSection={setDrillSectionId}
             canCreateSection={canCreateSection}
             onAddSection={setAddSectionFor}
-            singleTier={hasSeats(user?.orgType)}
+            singleTier={hasOneTierBatches(user?.orgType)}
+            batchSubtitle={hasSeats(user?.orgType) ? undefined : coachingBatchSubtitle}
           />
         </div>
       )}

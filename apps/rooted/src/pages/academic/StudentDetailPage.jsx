@@ -4,6 +4,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { hasSeats } from '@rooted/shared/utils';
 import { DOCUMENT_KINDS } from '@rooted/shared/schemas';
 import StudentSeatsPanel from '../../components/study/StudentSeatsPanel.jsx';
+import StudentFeeStructurePanel from '../../components/students/StudentFeeStructurePanel.jsx';
+import ExitRefundDialog from '../../components/fee/ExitRefundDialog.jsx';
+import MissedLecturesCard from '../../components/sessions/MissedLecturesCard.jsx';
+import ParentAlertsToggle from '../../components/alerts/ParentAlertsToggle.jsx';
+import { hasCoachingOrg } from '@rooted/shared/utils';
+import { useCentreProfile } from '../../hooks/useCentreProfile.js';
 import { useTranslation } from 'react-i18next';
 import api from '../../lib/api.js';
 import { useAuth } from '../../contexts/useAuth.js';
@@ -26,6 +32,7 @@ import { PageHeader } from '../../components/ui/PageHeader.jsx';
 import { DataTable, TableRow, TableCell } from '../../components/ui/DataTable.jsx';
 import { useClassSections } from '../../hooks/useClassSections.js';
 import { studentLoginState } from '../../utils/loginState.js';
+import { collapseLectureDays } from '../../utils/studentHome.js';
 import StudentExtraFields from '../../components/students/StudentExtraFields.jsx';
 import StudentProfileDetails from '../../components/students/StudentProfileDetails.jsx';
 import { formFromStudent, studentPayload } from '../../components/students/studentForm.js';
@@ -216,10 +223,12 @@ function StatusChangeDialog({ open, onOpenChange, studentId, targetStatus, label
 
 function AttendanceSummary({ studentId }) {
   const { t } = useTranslation();
-  const { data: records = [], isLoading } = useQuery({
+  const { data: rows = [], isLoading } = useQuery({
     queryKey: ['student-attendance', studentId],
     queryFn: () => api.get(`/academic/attendance?entityId=${studentId}`).then((r) => r.data),
   });
+  // A day counts once even when a coaching learner has a row per lecture.
+  const records = collapseLectureDays(rows).sort((a, b) => new Date(b.date) - new Date(a.date));
 
   if (isLoading)
     return (
@@ -603,6 +612,8 @@ export default function StudentDetailPage() {
   const permissions = user?.permissions ?? [];
   const [showEdit, setShowEdit] = useState(false);
   const [statusTarget, setStatusTarget] = useState(null);
+  const [showExit, setShowExit] = useState(false);
+  const { has: centreHas } = useCentreProfile();
   const { sections } = useClassSections();
 
   // Arriving from "Add student" carries a notice about the new student's login and fee.
@@ -661,6 +672,20 @@ export default function StudentDetailPage() {
             <AttendanceSummary studentId={id} />
           </div>
         )}
+        {hasCoachingOrg(user?.orgType) && permissions.includes('attendance:read') && (
+          <div className="rounded-lg border border-border p-4">
+            <h2 className="mb-3 text-sm font-semibold">{t('academic.sessions.missed.heading')}</h2>
+            <MissedLecturesCard studentId={id} />
+          </div>
+        )}
+        {hasCoachingOrg(user?.orgType) && (
+          <div className="rounded-lg border border-border p-4">
+            <h2 className="mb-3 text-sm font-semibold">
+              {t('academic.studentDetail.parentAlerts.heading')}
+            </h2>
+            <ParentAlertsToggle student={student} canWrite={canWrite} />
+          </div>
+        )}
         {!seats && permissions.includes('grades:read') && (
           <div className="rounded-lg border border-border p-4">
             <h2 className="mb-3 text-sm font-semibold">
@@ -675,6 +700,25 @@ export default function StudentDetailPage() {
               {t('academic.studentDetail.feesHeading')}
             </h2>
             <FeeSummary studentId={id} />
+            {centreHas('cycleBilling') && (
+              <div className="mt-4 border-t border-border pt-4">
+                <StudentFeeStructurePanel
+                  studentId={id}
+                  canWrite={permissions.includes('fees:write')}
+                />
+              </div>
+            )}
+            {centreHas('refunds') && student.status === 'active' && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                data-testid="exit-refund-open"
+                onClick={() => setShowExit(true)}
+              >
+                {t('fee.exitRefund.action')}
+              </Button>
+            )}
           </div>
         )}
         {canWrite && (
@@ -784,6 +828,14 @@ export default function StudentDetailPage() {
           onOpenChange={setShowEdit}
           student={student}
           sections={sections}
+        />
+      )}
+      {showExit && (
+        <ExitRefundDialog
+          open={showExit}
+          onOpenChange={setShowExit}
+          studentId={id}
+          canConfirm={permissions.includes('fees:write')}
         />
       )}
       {statusTarget && (

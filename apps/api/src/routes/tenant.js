@@ -14,12 +14,13 @@ import {
   approveJoinRequestSchema,
   updateJoinPolicySchema,
   centreSettingsSchema,
+  coachingCentreSettingsSchema,
   reportCardSettingsSchema,
   tenantProfileSchema,
   orgTypeInputSchema,
 } from '@rooted/shared/schemas';
 import { randomBytes } from 'node:crypto';
-import { hasSeats } from '@rooted/shared/utils';
+import { hasSeats, hasCoachingOrg } from '@rooted/shared/utils';
 import { resolveCentreSettings } from '../utils/centreSettings.js';
 import { resolveReportCardConfig } from '../utils/reportCardConfig.js';
 import { uploadBuffer, removeObject, getSignedUrl } from '../services/storage.service.js';
@@ -164,6 +165,11 @@ router.get('/settings', async (req, res, next) => {
     // Study centers also get the centre settings with defaults filled in, so the
     // settings page never has to know what an unsaved value means.
     if (hasSeats(tenant.orgType)) tenant.centre = resolveCentreSettings(req.tenant);
+    // A coaching or tuition center gets just its profile and registration number.
+    if (hasCoachingOrg(tenant.orgType)) {
+      const { profile, registrationNo, alerts } = resolveCentreSettings(req.tenant);
+      tenant.centre = { profile, registrationNo, alerts };
+    }
     // The QR token is what lets a phone check in: only an owner sees it.
     const qrToken = tenant.settings?.centre?.qrToken;
     if (qrToken) {
@@ -183,8 +189,9 @@ const settingsUpdateSchema = z.object({
   locale: z.string().optional(),
   currency: z.string().optional(),
   orgType: orgTypeInputSchema.optional(),
-  // Opening hours and who may discount, for study centers only.
-  centre: centreSettingsSchema.optional(),
+  // Study center: opening hours and who may discount. Coaching/tuition center: profile and
+  // registration number. Checked against the org type's own schema in the route.
+  centre: z.object({}).passthrough().optional(),
   // Report card preset, branding text and signatories. The logo has its own route.
   reportCard: reportCardSettingsSchema.optional(),
   // Address, contact details and description. The logo has its own route.
@@ -268,10 +275,23 @@ router.patch('/settings', requirePermission('tenant:admin'), async (req, res, ne
         $set[`settings.reportCard.${key}`] = value;
       }
     }
-    if (centre) {
+    if (centre && hasCoachingOrg(req.tenant.orgType)) {
+      const saved = coachingCentreSettingsSchema.parse(centre);
+      for (const [key, value] of Object.entries(saved)) {
+        // Nested switches are written one by one so saving one keeps the others.
+        if (key === 'alerts') {
+          for (const [alert, on] of Object.entries(value)) {
+            $set[`settings.centre.alerts.${alert}`] = on;
+          }
+        } else {
+          $set[`settings.centre.${key}`] = value;
+        }
+      }
+    } else if (centre) {
       if (!hasSeats(req.tenant.orgType)) {
         throw new AppError('Centre settings are only available for study centers', 400);
       }
+      centreSettingsSchema.parse(centre);
       // Each key is written on its own, so saving the discount policy does not
       // wipe the opening hours. The ordering rule is checked on the merged
       // result: sending only closeTime must still land after the saved openTime.

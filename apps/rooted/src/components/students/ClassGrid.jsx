@@ -25,6 +25,8 @@ export default function ClassGrid({
   canCreateSection,
   onAddSection,
   singleTier = false,
+  // What sits under a one-tier batch's name; a study center's hours when left out.
+  batchSubtitle,
 }) {
   const { t } = useTranslation();
   if (!classes.length) return null;
@@ -59,7 +61,9 @@ export default function ClassGrid({
                   <p className="text-sm font-medium">{c.name}</p>
                   <p className="text-xs text-muted-foreground">
                     {singleTier
-                      ? formatShiftHours(c.startTime, c.endTime)
+                      ? batchSubtitle
+                        ? batchSubtitle(c)
+                        : formatShiftHours(c.startTime, c.endTime)
                       : t('academic.students.sectionCount', { count: sectionCount })}
                   </p>
                 </div>

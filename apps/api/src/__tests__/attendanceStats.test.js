@@ -112,3 +112,24 @@ describe('guardian contact on the report', () => {
     });
   });
 });
+
+// Coaching centres store one record per lecture (sessionId set). Server percentages are
+// lecture-level: each record is one unit, exactly like each period record at a school, so a
+// learner present at one lecture and absent at another the same day is 1/2, counted once each.
+test('per-lecture records on one day count each lecture once (lecture-level percentage)', () => {
+  const day = new Date('2026-10-26T00:00:00Z');
+  const records = [
+    { entityId: 'a1', status: 'present', date: day, sessionId: 's1' },
+    { entityId: 'a1', status: 'absent', date: day, sessionId: 's2' },
+    { entityId: 'a2', status: 'present', date: day, sessionId: 's1' },
+    { entityId: 'a2', status: 'late', date: day, sessionId: 's2' },
+  ];
+
+  const result = computeAttendanceStats(students, records, 75);
+  const a1 = result.students.find((s) => s.studentId === 'a1');
+  const a2 = result.students.find((s) => s.studentId === 'a2');
+
+  expect(a1).toMatchObject({ presentCount: 1, totalCount: 2, pct: 50 });
+  expect(a2).toMatchObject({ presentCount: 2, totalCount: 2, pct: 100 });
+  expect(result.classAveragePct).toBe(75);
+});

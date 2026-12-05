@@ -30,7 +30,13 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { hasSeats, isModuleEnabled, resolveOrgTerm } from '@rooted/shared/utils';
+import {
+  hasSeats,
+  hasCoachingOrg,
+  hasOneTierBatches,
+  isModuleEnabled,
+  resolveOrgTerm,
+} from '@rooted/shared/utils';
 
 // A study center sells seats, not lessons: these pages do not apply to it. The
 // routes still work if opened by URL; only the nav entry is withheld.
@@ -61,8 +67,8 @@ export function getNavGroups(t, orgType) {
   // coverage stays intact for the common case.
   const studentLabel =
     orgType && orgType !== 'school' ? resolveOrgTerm(orgType, 'student') : t('nav.students');
-  // A study center has one tier (its batches are its shifts), so no "& Group".
-  const classesSectionsLabel = hasSeats(orgType)
+  // Study, coaching and tuition centers have one tier (the batch), so no "& Group".
+  const classesSectionsLabel = hasOneTierBatches(orgType)
     ? `${resolveOrgTerm(orgType, 'classLevel')}es`
     : orgType && orgType !== 'school'
       ? `${resolveOrgTerm(orgType, 'classLevel')} & ${resolveOrgTerm(orgType, 'section')}`
@@ -174,6 +180,22 @@ export function getNavGroups(t, orgType) {
           permission: 'self:seat:read',
           seatsOnly: true,
         },
+        // Coaching and tuition centers: dated lectures, marked one by one.
+        {
+          to: '/academic/sessions',
+          label: t('nav.sessions'),
+          icon: CalendarCheck,
+          permission: 'attendance:read',
+          coachingOnly: true,
+        },
+        // Coaching and tuition centers: the enquiry funnel (enquiry, follow-up, demo, admission).
+        {
+          to: '/leads',
+          label: t('nav.leads'),
+          icon: UserPlus,
+          permission: 'leads:read',
+          coachingOnly: true,
+        },
         {
           to: '/academic/attendance',
           label: t('nav.attendance'),
@@ -198,6 +220,14 @@ export function getNavGroups(t, orgType) {
           icon: BarChart2,
           permission: 'grades:read',
         },
+        // Coaching and tuition centers: a test series with marks, and rank under coaching.
+        {
+          to: '/academic/tests',
+          label: t('nav.tests'),
+          icon: ClipboardList,
+          permission: 'grades:read',
+          coachingOnly: true,
+        },
         {
           to: '/academic/my-timetable',
           label: t('nav.mySchedule'),
@@ -220,6 +250,13 @@ export function getNavGroups(t, orgType) {
           permission: 'self:timetable:read',
         },
         {
+          to: '/me/sessions',
+          label: t('nav.mySessions'),
+          icon: CalendarCheck,
+          permission: 'self:attendance:read',
+          coachingOnly: true,
+        },
+        {
           to: '/me/attendance',
           label: t('nav.myAttendance'),
           icon: ClipboardList,
@@ -230,6 +267,13 @@ export function getNavGroups(t, orgType) {
           label: t('nav.myGrades'),
           icon: BookOpen,
           permission: 'self:grades:read',
+        },
+        {
+          to: '/me/tests',
+          label: t('nav.myTests'),
+          icon: ClipboardList,
+          permission: 'self:grades:read',
+          coachingOnly: true,
         },
       ],
     },
@@ -350,6 +394,8 @@ export function getNavGroups(t, orgType) {
           icon: Settings2,
           permission: 'tenant:admin',
           seatsOnly: true,
+          // Coaching and tuition centers use the same page for their profile.
+          alsoCoaching: true,
         },
         {
           to: '/tenant/report-card',
@@ -407,7 +453,13 @@ export function visibleNavGroups(t, user) {
         items: g.items
           .filter((item) => !item.tenantOnly || !isSuperAdmin || isImpersonating)
           .filter((item) => hasPermission(item.permission))
-          .filter((item) => !item.seatsOnly || hasSeats(user?.orgType))
+          .filter(
+            (item) =>
+              !item.seatsOnly ||
+              hasSeats(user?.orgType) ||
+              (item.alsoCoaching && hasCoachingOrg(user?.orgType))
+          )
+          .filter((item) => !item.coachingOnly || hasCoachingOrg(user?.orgType))
           .filter((item) => !hasSeats(user?.orgType) || !STUDY_CENTER_HIDDEN.has(item.to)),
       }))
       .filter((g) => g.items.length > 0)

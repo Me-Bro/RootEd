@@ -23,6 +23,8 @@ import { useTeachers } from '../../hooks/useTeachers.js';
 import { subjectsForSection } from '../../utils/subjectsForSection.js';
 import { yearAssignment } from '../../utils/yearAssignment.js';
 import { useAuth } from '../../contexts/useAuth.js';
+import { hasCoachingOrg } from '@rooted/shared/utils';
+import CoachingTimetable from '../../components/timetable/CoachingTimetable.jsx';
 import { isCurrentPeriodCell } from '../../utils/scheduleHighlight.js';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
@@ -297,7 +299,7 @@ function CopyModal({ open, onOpenChange, sectionId, yearId, years }) {
   );
 }
 
-export default function TimetablePage() {
+function SchoolTimetablePage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -579,4 +581,10 @@ export default function TimetablePage() {
       />
     </div>
   );
+}
+
+// Coaching and tuition batches have lectures at times, not numbered periods.
+export default function TimetablePage() {
+  const { user } = useAuth();
+  return hasCoachingOrg(user?.orgType) ? <CoachingTimetable /> : <SchoolTimetablePage />;
 }

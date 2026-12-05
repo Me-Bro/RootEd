@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { hasSeats, isBatchOrgType, resolveOrgTerm } from '@rooted/shared/utils';
+import { hasSeats, hasOneTierBatches, isBatchOrgType, resolveOrgTerm } from '@rooted/shared/utils';
 import api from '../../lib/api.js';
 import { useAuth } from '../../contexts/useAuth.js';
 import { Button } from '../ui/Button.jsx';
@@ -31,6 +31,8 @@ export default function CreateSectionDialog({ open, onOpenChange, classes, class
   const isSchoolTerm = !orgType || orgType === 'school';
   const isBatch = isBatchOrgType(orgType);
   const seatsOrg = hasSeats(orgType);
+  // Study, coaching and tuition centers: one request makes the batch and its one section.
+  const oneTier = hasOneTierBatches(orgType);
   const classLabel = isSchoolTerm
     ? t('academic.students.classLabel')
     : resolveOrgTerm(orgType, 'classLevel');
@@ -53,8 +55,9 @@ export default function CreateSectionDialog({ open, onOpenChange, classes, class
 
   const mutation = useMutation({
     mutationFn: async () => {
-      if (seatsOrg) {
-        // A study center's batch is its shift: one request makes it and its one section.
+      if (oneTier) {
+        // The batch is the only tier: one request makes it and its one section. A study
+        // center's batch also carries its shift hours.
         const batch = await api
           .post('/academic/classes', {
             name: className,

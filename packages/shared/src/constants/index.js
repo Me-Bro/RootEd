@@ -85,6 +85,19 @@ export const CENTRE_EXPENSE_CATEGORIES = [
 export const ONGOING_YEAR_NAME = 'Ongoing';
 export const ONGOING_YEAR_SPAN_DAYS = 3650;
 
+// A coaching_tuition_center runs as one of two profiles (settings.centre.profile). The
+// profile turns features on; it never changes orgType. PROFILE_FEATURES is the one place
+// that says which: server gates (requireFeature) and the nav both read it.
+export const CENTRE_PROFILES = ['coaching', 'tuition'];
+export const DEFAULT_CENTRE_PROFILE = 'coaching';
+export const PROFILE_FEATURES = {
+  coaching: ['ranking', 'negativeMarking', 'refunds', 'priceFreeze', 'funnel'],
+  tuition: ['cycleBilling', 'monthlyProgress', 'funnel'],
+};
+
+// How a coaching or tuition batch is delivered.
+export const BATCH_MODES = ['offline', 'online', 'hybrid'];
+
 export const TENANT_STATUS = ['active', 'suspended', 'archived'];
 
 export const SYSTEM_ROLES = ['super_admin', 'support_agent'];
@@ -222,6 +235,10 @@ export const PERMISSIONS = [
   // Decides a student's final completion of a batch. Held by tenant_admin only,
   // and deliberately not derivable from ':write' — see DEFAULT_ROLE_TEMPLATES.
   'training:complete',
+  // The enquiry funnel of a coaching or tuition center (routes/leads.js). Write is
+  // tenant_admin's; the principal template keeps the read by the ':write' rule.
+  'leads:read',
+  'leads:write',
   // Self-scoped reads. Prefixed 'self:' rather than suffixed ':self' on
   // purpose: 'grades:read:self' sorts next to 'grades:read' and invites a
   // startsWith() that silently over-grants, whereas 'self:grades:read' cannot

@@ -58,7 +58,124 @@
     "subjects": "Subjects",
     "emailLogs": "Email Logs",
     "pendingFees": "Pending fees",
-    "finance": "Finance"
+    "finance": "Finance",
+    "sessions": "Class sessions",
+    "mySessions": "My lectures",
+    "tests": "Tests",
+    "myTests": "My tests",
+    "leads": "Enquiries"
+  },
+  "leads": {
+    "title": "Enquiries",
+    "description": "Every enquiry from first call to admission: follow up, book a class, admit.",
+    "new": "New enquiry",
+    "search": "Search by name or phone",
+    "empty": "No enquiries yet",
+    "emptyHint": "Add the first one when someone calls or walks in.",
+    "term": { "demo": "Demo", "trial": "Trial" },
+    "stage": {
+      "new": "New",
+      "contacted": "Contacted",
+      "demo_scheduled": "{{term}} scheduled",
+      "demo_done": "{{term}} done",
+      "admitted": "Admitted",
+      "lost": "Lost"
+    },
+    "source": {
+      "walk_in": "Walk-in",
+      "call": "Phone call",
+      "referral": "Referral",
+      "social": "Social media",
+      "other": "Other"
+    },
+    "fields": {
+      "name": "Name",
+      "phone": "Phone",
+      "parentName": "Parent name",
+      "source": "Source",
+      "interest": "Interested in",
+      "batch": "Batch",
+      "noBatch": "Not decided",
+      "nextFollowUp": "Next follow-up"
+    },
+    "add": {
+      "title": "New enquiry",
+      "submit": "Add enquiry",
+      "failed": "Could not save the enquiry. Try again.",
+      "duplicate": "This number already has an open enquiry: {{name}}.",
+      "openExisting": "Open it"
+    },
+    "followUps": {
+      "title": "Follow-ups due",
+      "empty": "No follow-ups due today.",
+      "today": "Today",
+      "overdue": "Overdue since {{date}}",
+      "cardTitle": "Enquiry follow-ups",
+      "cardOverdue": "{{count}} overdue",
+      "cardClear": "Nothing overdue",
+      "view": "Open enquiries"
+    },
+    "detail": {
+      "notes": "Call log",
+      "noNotes": "No notes yet.",
+      "addNote": "Add a note",
+      "notePlaceholder": "What was said on the call?",
+      "saveNote": "Save note",
+      "lostReason": "Lost because",
+      "openStudent": "Open the student",
+      "failed": "That did not work. Try again."
+    },
+    "actions": {
+      "contacted": "Mark contacted",
+      "demo": "Schedule {{term}} class",
+      "demoDone": "{{term}} done",
+      "admit": "Admit",
+      "lost": "Mark lost",
+      "reopen": "Reopen"
+    },
+    "demo": {
+      "title": "Schedule {{term}} class",
+      "submit": "Schedule {{term}}",
+      "failed": "Could not schedule the class. Check the batch, subject, teacher and time."
+    },
+    "lost": {
+      "title": "Mark enquiry lost",
+      "reason": "Reason",
+      "placeholder": "For example: fees too high, joined elsewhere",
+      "submit": "Mark lost"
+    },
+    "admit": {
+      "title": "Admit to a batch",
+      "firstName": "First name",
+      "lastName": "Last name",
+      "pickBatch": "Pick a batch",
+      "fee": "Fee",
+      "noFee": "No fee now",
+      "startDate": "Billing starts",
+      "submit": "Admit",
+      "success": "Admitted. Admission number {{no}}.",
+      "feeError": "The fee could not be assigned; add it from the student's page.",
+      "full": "That batch is full. Pick another batch or ask an administrator to raise the capacity.",
+      "failed": "Could not admit. Nothing was saved; try again."
+    },
+    "report": {
+      "link": "Funnel report",
+      "title": "Enquiry funnel",
+      "description": "How many enquiries reach each stage, and which sources and months convert.",
+      "none": "No enquiries to report on yet.",
+      "total": "Enquiries",
+      "admitted": "Admitted",
+      "lost": "Lost",
+      "conversion": "Conversion",
+      "byStage": "By stage",
+      "stage": "Stage",
+      "count": "Count",
+      "reached": "Reached this stage",
+      "bySource": "By source",
+      "byMonth": "By month",
+      "month": "Month",
+      "rate": "Admitted %"
+    }
   },
   "auth": {
     "login": "Login",
@@ -184,7 +301,9 @@
       "tuesday": "Tuesday",
       "wednesday": "Wednesday",
       "thursday": "Thursday",
-      "friday": "Friday"
+      "friday": "Friday",
+      "saturday": "Saturday",
+      "sunday": "Sunday"
     },
     "done": "Done",
     "loadFailed": "Could not load this. Check your connection and try again.",
@@ -723,7 +842,23 @@
       "createSectionFailed": "Failed to create section",
       "updateSectionFailed": "Failed to update section",
       "emptyTitle": "No classes yet",
-      "emptyDescription": "Create the first class to get started."
+      "emptyDescription": "Create the first class to get started.",
+      "startDate": "Start date",
+      "endDate": "End date",
+      "capacity": "Capacity",
+      "capacityHint": "Maximum learners. Leave blank for no limit.",
+      "mode": "Mode",
+      "modeNone": "Not set",
+      "modeOffline": "Offline",
+      "modeOnline": "Online",
+      "modeHybrid": "Hybrid",
+      "target": "Target (exam, board or class)",
+      "targetPlaceholder": "e.g. JEE Main, CBSE Class 10",
+      "statusUpcoming": "Upcoming",
+      "statusRunning": "Running",
+      "statusCompleted": "Completed",
+      "enrolledOf": "{{enrolled}} / {{capacity}} enrolled",
+      "enrolledCount": "{{count}} enrolled"
     },
     "students": {
       "title": "Students",
@@ -783,7 +918,8 @@
       "rosterCount_one": "{{count}} student",
       "rosterCount_other": "{{count}} students",
       "loadingMore": "Loading more…",
-      "loadMore": "Load more"
+      "loadMore": "Load more",
+      "warning_under_16": "Note: this learner is under 16. Coaching guidelines advise against enrolling learners under 16."
     },
     "myClasses": {
       "title": "My classes",
@@ -913,6 +1049,12 @@
       "totalPaid": "Total paid: {{amount}}",
       "balance": "Balance: {{amount}}",
       "loadingStudent": "Loading student…",
+      "parentAlerts": {
+        "heading": "Parent alerts",
+        "label": "Send parent alerts for this learner",
+        "hint": "Absence, results, fee reminders and the monthly note go to the parents saved on this profile. Turn off to stop all of them for this learner.",
+        "saveFailed": "Could not save this change."
+      },
       "loadFailed": "Failed to load student",
       "backToList": "Back to list",
       "sectionLabel": "Section: {{section}}",
@@ -1096,7 +1238,15 @@
       "copyResult": "Copied {{copied}}, skipped {{skipped}} (already existed).",
       "copying": "Copying…",
       "copy": "Copy",
-      "teacherPrefilled": "Pre-filled from the subject’s teacher. You can change it."
+      "teacherPrefilled": "Pre-filled from the subject’s teacher. You can change it.",
+      "lecturesTitle": "Weekly lectures",
+      "coachingHint": "Lectures have start and end times and repeat every week. Generate dated sessions from the Class sessions page.",
+      "addLecture": "Add lecture",
+      "addLectureTitle": "Add lecture on {{day}}",
+      "editLectureTitle": "Edit lecture on {{day}}",
+      "noLecturesDay": "No lectures",
+      "removeLecture": "Remove",
+      "noTeacher": "No teacher"
     },
     "mySchedule": {
       "title": "My Schedule",
@@ -1188,6 +1338,147 @@
       "goStaff": "Go to Staff",
       "noTerms": "No terms yet for the active academic year.",
       "goYears": "Add a term"
+    },
+    "sessions": {
+      "title": "Class sessions",
+      "subtitle": "Dated lectures from the weekly timetable. Mark each one as it happens.",
+      "weekOf": "Week of {{from}} to {{to}}",
+      "prevWeek": "Previous week",
+      "nextWeek": "Next week",
+      "thisWeek": "This week",
+      "generate": "Generate sessions for this week",
+      "generated": "{{created}} new sessions created, {{existing}} already there.",
+      "generateFailed": "Could not generate sessions.",
+      "addOneOff": "Add one-off lecture",
+      "oneOffTitle": "Add a one-off lecture",
+      "type": "Type",
+      "batch": "Batch",
+      "pickBatch": "Select a batch",
+      "pickBatchPrompt": "Select a batch to see its weekly lectures.",
+      "noBatches": "Create a batch first.",
+      "date": "Date",
+      "topic": "Topic",
+      "empty": "No lectures this week.",
+      "emptyHint": "Add the weekly timetable, then generate sessions.",
+      "mark": {
+        "title": "Mark attendance",
+        "back": "Back to sessions",
+        "hint": "Everyone is marked present. Tap only those who were not, then save once.",
+        "noLearners": "There are no active learners in this batch.",
+        "cancelledNotice": "This lecture was cancelled, so attendance cannot be marked.",
+        "topic": "Topic taught (optional)",
+        "save": "Save attendance",
+        "saved": "Attendance saved.",
+        "countPresent": "{{n}} present",
+        "countAbsent": "{{n}} absent",
+        "countLate": "{{n}} late",
+        "countExcused": "{{n}} excused",
+        "status": {
+          "present": "Present",
+          "absent": "Absent",
+          "late": "Late",
+          "excused": "Excused"
+        }
+      },
+      "review": "Review",
+      "cancel": "Cancel lecture",
+      "cancelTitle": "Cancel {{subject}} ({{batch}})",
+      "cancelReason": "Reason",
+      "cancelConfirm": "Cancel lecture",
+      "cancelFailed": "Could not cancel this lecture.",
+      "cancelledReason": "Cancelled: {{reason}}",
+      "keep": "Keep it",
+      "saveFailed": "Could not save. Try again.",
+      "status": {
+        "scheduled": "Scheduled",
+        "held": "Held",
+        "cancelled": "Cancelled"
+      },
+      "kind": {
+        "regular": "Regular",
+        "demo": "Demo",
+        "makeup": "Makeup"
+      },
+      "workload": {
+        "heading": "Teaching hours",
+        "month": "Month",
+        "held": "Lectures held",
+        "hours": "Hours",
+        "empty": "No lectures held this month."
+      },
+      "missed": {
+        "heading": "Missed lectures",
+        "empty": "No missed lectures."
+      },
+      "mine": {
+        "title": "My lectures",
+        "upcoming": "Upcoming",
+        "attended": "Attended",
+        "noUpcoming": "No upcoming lectures.",
+        "noAttended": "No attended lectures yet."
+      },
+      "markAction": "Mark attendance"
+    },
+    "tests": {
+      "title": "Tests",
+      "description": "Test series for every batch: enter marks, publish results, see who is ahead.",
+      "new": "New test",
+      "newTitle": "New test",
+      "batch": "Batch",
+      "pickBatch": "Pick a batch",
+      "name": "Test name",
+      "date": "Date",
+      "sectionsLegend": "Sections",
+      "sectionName": "Section",
+      "maxMarks": "Out of",
+      "addSection": "Add section",
+      "removeSection": "Remove",
+      "negativeMarking": "Negative marking",
+      "perCorrect": "Marks per correct",
+      "perWrong": "Marks lost per wrong",
+      "negativeHint": "Marks are stored as entered. In the grid you can type correct/wrong counts such as 20/3 and the marks are worked out for you.",
+      "create": "Create test",
+      "saveFailed": "Could not save. Try again.",
+      "empty": "No tests yet",
+      "emptyHint": "Create a test, then enter marks for the batch.",
+      "entered": "{{n}} entered",
+      "back": "Back to tests",
+      "learner": "Learner",
+      "absent": "Absent",
+      "absentFor": "Mark {{name}} absent",
+      "total": "Total",
+      "remark": "Remark",
+      "rank": "Rank",
+      "percentile": "Percentile",
+      "weakest": "Weakest section",
+      "gridHint": "Type marks or paste a block from a spreadsheet. Enter moves down a row. Tick Absent for anyone who missed the test: absent is not a zero.",
+      "countsHint": "Counts also work: type correct/wrong (for example 20/3) to get {{correct}} per correct and -{{wrong}} per wrong.",
+      "saveMarks": "Save marks",
+      "saved": "Saved marks for {{n}} learners.",
+      "badCell": "Check the marks for {{name}} ({{count}} cell not a number).",
+      "nothingToSave": "Enter some marks first.",
+      "noLearners": "No learners in this batch yet.",
+      "summaryTitle": "Batch summary",
+      "averageTotal": "Average total {{avg}} / {{max}}",
+      "absentList": "Absent: {{names}}",
+      "leaderboardTitle": "Leaderboard",
+      "publish": "Publish results",
+      "unpublish": "Unpublish",
+      "publishConfirm": "Publish this test? Learners will see their own marks.",
+      "unpublishConfirm": "Unpublish this test? Learners will stop seeing it and marks become editable.",
+      "status": {
+        "draft": "Draft",
+        "published": "Published"
+      },
+      "mine": {
+        "title": "My tests",
+        "empty": "No test results yet.",
+        "trend": "Score trend",
+        "absent": "Absent",
+        "rank": "Rank {{rank}} of {{of}}",
+        "percentile": "Ahead of {{value}}% of the batch",
+        "weakest": "Weakest section: {{name}}"
+      }
     }
   },
   "staff": {
@@ -1500,7 +1791,10 @@
       "total": "Total",
       "noneFound": "No fee structures found.",
       "activate": "Activate",
-      "deactivate": "Deactivate"
+      "deactivate": "Deactivate",
+      "frozenNotOwner": "Ask the owner to change this fee, or create a new fee structure for the new price.",
+      "overrideReason": "Reason for changing the price (owner only)",
+      "overrideHint": "The guideline is that a fee is not changed once learners are on it. Your reason is saved in the audit log."
     },
     "collection": {
       "backToFees": "Back to fees",
@@ -1570,6 +1864,25 @@
       "tabDefaulters": "Defaulters",
       "tabAssignments": "Assignments",
       "tabPayments": "Payments"
+    },
+    "exitRefund": {
+      "action": "Exit / refund",
+      "title": "Learner leaving: refund",
+      "exitDate": "Last day attended",
+      "loading": "Working out the refund…",
+      "loadFailed": "Could not work out the refund.",
+      "batch": "Batch",
+      "course": "Course fee",
+      "paid": "Paid so far",
+      "consumed": "Used so far (pro rata)",
+      "refundable": "Refund due",
+      "days": "{{elapsed}} of {{total}} course days used. Unpaid installments reduce nothing.",
+      "outsideWindow": "This exit was more than 10 days ago. The refund can still be made, and it will be marked as outside the 10-day window.",
+      "reason": "Reason (optional)",
+      "confirm": "Refund and end enrolment",
+      "confirming": "Refunding…",
+      "done": "Refund recorded and the learner has left the batch.",
+      "failed": "Could not record the refund."
     }
   },
   "expense": {
@@ -3112,7 +3425,31 @@
     "qrRegenerate": "Replace QR code",
     "qrRegenerateHint": "Replacing the code makes every printed copy stop working.",
     "qrPrint": "Print",
-    "qrFailed": "Could not create the QR code."
+    "qrFailed": "Could not create the QR code.",
+    "coachingDescription": "Your centre's profile and registration details.",
+    "profileTitle": "Centre profile",
+    "profileHint": "Choose how your centre works. It decides which features you see, and you can change it later.",
+    "profile_coaching": "Coaching",
+    "profileHint_coaching": "Exam-preparation courses with fixed course fees and test series (JEE, NEET, UPSC, boards).",
+    "profile_tuition": "Tuition",
+    "profileHint_tuition": "Home or small-group tuition billed every month.",
+    "registrationNo": "Registration number",
+    "registrationNoHint": "Printed on receipts and shown on the dashboard.",
+    "promptTitle": "Welcome! How does your centre work?",
+    "promptBody": "Pick the profile that fits best. You can change it any time in Centre settings.",
+    "promptContinue": "Continue",
+    "registrationNoLabel": "Registration no. {{no}}",
+    "alertsTitle": "Parent alerts",
+    "alertsHint": "Automatic messages to the parents or guardians saved on each learner. A learner can be left out from their own profile.",
+    "alert_absence": "Tell parents when a learner is absent",
+    "alertHint_absence": "One message per learner after you save a lecture's attendance, never twice for the same lecture.",
+    "alert_result": "Tell parents when a test result is published",
+    "alertHint_result": "One message per learner who sat the test, with their own marks (and rank under the Coaching profile).",
+    "alert_fee": "Send fee reminders",
+    "alertHint_fee": "Emails the learner and parents 3 days before a fee is due, on the day, and every week while it is overdue.",
+    "alert_progress": "Send a monthly progress note",
+    "alertHint_progress": "On the 1st of each month: last month's attendance, the latest test marks and the teacher's remark. Off until you turn it on.",
+    "alertsProviderNote": "Messages reach parents only when a mail provider is configured for your RootEd account. Until then they are only logged, not delivered."
   },
   "scan": {
     "title": "Scan to check in",
