@@ -654,3 +654,53 @@ describe('the cycle-billing gate (R11, AC4)', () => {
     expect(denied.status).toBe(403);
   });
 });
+
+describe('a part-failed exit refund (resume)', () => {
+  test('the preview reports the pending plan and the next confirm finishes it', async () => {
+    const l = await makeLearner('coach', {
+      start: '2026-01-01',
+      end: '2026-06-30',
+      payments: [
+        { amount: 10000, day: '2026-01-01', installmentIndex: 0 },
+        { amount: 10000, day: '2026-01-02', installmentIndex: 0 },
+        { amount: 10000, day: '2026-01-03', installmentIndex: 0 },
+      ],
+    });
+    const original = FeePayment.prototype.save;
+    let seen = 0;
+    const spy = jest.spyOn(FeePayment.prototype, 'save').mockImplementation(function save(...a) {
+      if (this.refunded === true && (seen += 1) === 2) return Promise.reject(new Error('blip'));
+      return original.apply(this, a);
+    });
+    const body = { exitDate: '2026-03-01', reason: 'moved' };
+    const failed = await call(
+      'post',
+      `/fee/students/${l.student._id}/exit-refund`,
+      'coachOwner',
+      'coach',
+      body
+    );
+    spy.mockRestore();
+    expect(failed.status).toBe(502);
+
+    const preview = await call(
+      'get',
+      `/fee/students/${l.student._id}/exit-refund?exitDate=2026-03-01`,
+      'coachAccountant',
+      'coach'
+    );
+    expect(preview.status).toBe(200);
+    expect(preview.body.pendingRefund).toBe(true);
+
+    const retry = await call(
+      'post',
+      `/fee/students/${l.student._id}/exit-refund`,
+      'coachOwner',
+      'coach',
+      body
+    );
+    expect(retry.status).toBe(200);
+    expect(retry.body).toMatchObject({ enrollmentStatus: 'dropped', refundable: 20055 });
+    expect(await livePaid(l.assignment._id)).toBe(9945);
+  });
+});

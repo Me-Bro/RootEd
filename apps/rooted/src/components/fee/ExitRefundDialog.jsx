@@ -45,7 +45,11 @@ export default function ExitRefundDialog({ open, onOpenChange, studentId, canCon
       queryClient.invalidateQueries({ queryKey: ['student', studentId] });
       queryClient.invalidateQueries({ queryKey: ['fee-payments'] });
     },
-    onError: (err) => setError(apiError(err, t('fee.exitRefund.failed'))),
+    onError: (err) => {
+      setError(apiError(err, t('fee.exitRefund.failed')));
+      // A part-failed refund leaves a plan on the server: reload so the dialog offers to finish it.
+      queryClient.invalidateQueries({ queryKey: ['exit-refund', studentId] });
+    },
   });
 
   function close() {
@@ -116,6 +120,15 @@ export default function ExitRefundDialog({ open, onOpenChange, studentId, canCon
                     total: data.totalDays,
                   })}
                 </p>
+                {data.pendingRefund && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900"
+                    data-testid="exit-refund-pending"
+                  >
+                    {t('fee.exitRefund.pending')}
+                  </p>
+                )}
                 {data.outsideWindow && (
                   <p
                     role="alert"
@@ -152,7 +165,11 @@ export default function ExitRefundDialog({ open, onOpenChange, studentId, canCon
               disabled={!data || confirm.isPending}
               data-testid="exit-refund-confirm"
             >
-              {confirm.isPending ? t('fee.exitRefund.confirming') : t('fee.exitRefund.confirm')}
+              {confirm.isPending
+                ? t('fee.exitRefund.confirming')
+                : data?.pendingRefund
+                  ? t('fee.exitRefund.finish')
+                  : t('fee.exitRefund.confirm')}
             </Button>
           )}
         </DialogFooter>
