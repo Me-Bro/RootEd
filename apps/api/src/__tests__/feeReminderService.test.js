@@ -13,7 +13,7 @@ jest.unstable_mockModule('../config/redis.js', () => ({
       keys.set(key, '1');
       return 'OK';
     }),
-    del: jest.fn(async () => 1),
+    del: jest.fn(async (key) => (keys.delete(key) ? 1 : 0)),
     scan: jest.fn(async () => ['0', []]),
     disconnect: jest.fn(),
   },
@@ -189,11 +189,25 @@ test('the per-run cap leaves the rest for the next run and says so', async () =>
   expect(counts).toMatchObject({ selected: 2, sent: 1, capped: 1 });
 });
 
-test('a failing email never throws and the reminder is still recorded', async () => {
+test('a send that reached nobody never throws, is counted failed, and the next tick retries it', async () => {
   const c = await centre();
   await learner(c, { dueInDays: 3 });
   sendEmail.mockRejectedValueOnce(new Error('provider down'));
-  await expect(remindTenant(c.tenant, { now: NOW })).resolves.toMatchObject({ sent: 1 });
+  await expect(remindTenant(c.tenant, { now: NOW })).resolves.toMatchObject({
+    sent: 0,
+    failed: 1,
+  });
+  // The day key was given back: the provider is up again, the same day's reminder goes out.
+  await expect(remindTenant(c.tenant, { now: NOW })).resolves.toMatchObject({
+    sent: 1,
+    failed: 0,
+    duplicate: 0,
+  });
+  // And once sent it is recorded: no third send.
+  await expect(remindTenant(c.tenant, { now: NOW })).resolves.toMatchObject({
+    sent: 0,
+    duplicate: 1,
+  });
 });
 
 test('the hourly run sends only for centres whose own clock says 09:00', async () => {

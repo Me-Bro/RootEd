@@ -61,6 +61,7 @@ async function noteTenant(tenant, now) {
   }
 
   let sent = 0;
+  let failed = 0;
   for (const student of students) {
     const id = String(student._id);
     const payload = buildMonthlyProgress({
@@ -78,7 +79,10 @@ async function noteTenant(tenant, now) {
       dedupeKey: alertKey('progress', { studentId: id, month }),
     });
     if (status === 'sent') sent += 1;
+    else if (status === 'failed') failed += 1;
   }
+  // A failed note gave its key back, so the next hourly tick on the 1st retries it.
+  if (failed) logger.warn({ tenantId, failed, sent }, 'Some monthly progress notes failed');
   return sent;
 }
 

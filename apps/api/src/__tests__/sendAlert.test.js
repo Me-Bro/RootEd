@@ -272,6 +272,80 @@ describe('sendAlert', () => {
   });
 });
 
+describe('sendAlert when nothing could be delivered', () => {
+  const broken = {
+    name: 'broken',
+    deliver: async () => {
+      throw new Error('provider down');
+    },
+  };
+
+  test('every channel down: failed and retryable, and the claim is released so a retry sends', async () => {
+    const tenant = await centre();
+    const student = await learner(tenant);
+    const args = { tenant, student, ...absence(), dedupeKey: `absence:down:${student._id}` };
+    const first = await sendAlert(args, { adapters: [broken] });
+    expect(first).toMatchObject({ status: 'failed', retryable: true });
+    expect(await AlertLog.countDocuments({ tenantId: tenant._id })).toBe(0);
+    expect((await sendAlert(args)).status).toBe('sent');
+    expect(await AlertLog.countDocuments({ tenantId: tenant._id })).toBe(1);
+  });
+
+  test('a learner with no login whose email fails is a failed alert, not a sent one', async () => {
+    const tenant = await centre();
+    const student = await learner(tenant, { withLogin: false });
+    sendEmail.mockRejectedValue(new Error('smtp down'));
+    const args = { tenant, student, ...absence(), dedupeKey: `absence:nologin:${student._id}` };
+    expect(await sendAlert(args)).toMatchObject({ status: 'failed', retryable: true });
+    expect(await AlertLog.countDocuments({ tenantId: tenant._id })).toBe(0);
+  });
+
+  test('one channel delivering keeps the claim and is not retried', async () => {
+    const tenant = await centre();
+    const student = await learner(tenant);
+    sendEmail.mockRejectedValue(new Error('smtp down'));
+    const args = { tenant, student, ...absence(), dedupeKey: `absence:half:${student._id}` };
+    const out = await sendAlert(args); // the in-app notice lands
+    expect(out.status).toBe('sent');
+    expect(out.retryable).toBeUndefined();
+    expect(await AlertLog.countDocuments({ tenantId: tenant._id })).toBe(1);
+  });
+
+  test('the daily limit is a skip, not a failure: the claim stays and nothing loops', async () => {
+    const tenant = await centre();
+    const student = await learner(tenant, { withLogin: false });
+    emailsLeftToday.mockResolvedValue(0);
+    const args = { tenant, student, ...absence(), dedupeKey: `absence:limit:${student._id}` };
+    const out = await sendAlert(args);
+    expect(out.status).toBe('sent');
+    expect(out.retryable).toBeUndefined();
+    expect(await AlertLog.countDocuments({ tenantId: tenant._id })).toBe(1);
+  });
+
+  test('a custom claim is released through the release the caller passes', async () => {
+    const tenant = await centre();
+    const student = await learner(tenant);
+    const claim = jest.fn().mockResolvedValue(true);
+    const release = jest.fn().mockResolvedValue(undefined);
+    const args = { tenant, student, ...absence(), dedupeKey: 'fee-reminder:y', claim, release };
+    expect(await sendAlert(args, { adapters: [broken] })).toMatchObject({ status: 'failed' });
+    expect(release).toHaveBeenCalledWith('fee-reminder:y');
+  });
+
+  test('claim: false (the queued job) is failed and retryable but never releases the key itself', async () => {
+    const tenant = await centre();
+    const student = await learner(tenant);
+    const key = `absence:queued:${student._id}`;
+    await AlertLog.create({ tenantId: tenant._id, key, kind: 'absence' });
+    const out = await sendAlert(
+      { tenant, student, ...absence(), dedupeKey: key, claim: false },
+      { adapters: [broken] }
+    );
+    expect(out).toMatchObject({ status: 'failed', retryable: true });
+    expect(await AlertLog.countDocuments({ tenantId: tenant._id, key })).toBe(1);
+  });
+});
+
 describe('enqueueAlert', () => {
   test('claims the key and queues one job; a second call queues nothing (AC12)', async () => {
     const tenant = await centre();
@@ -290,6 +364,11 @@ describe('enqueueAlert', () => {
       tenantId: String(tenant._id),
       studentId: String(student._id),
       kind: 'absence',
+    });
+    expect(jobArgs[0].dedupeKey).toBe(args.dedupeKey);
+    expect(queueEmail.mock.calls[0][2]).toMatchObject({
+      attempts: 3,
+      backoff: { type: 'exponential' },
     });
     expect((await enqueueAlert(args)).status).toBe('duplicate');
     expect(queueEmail).toHaveBeenCalledTimes(1);

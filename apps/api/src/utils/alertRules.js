@@ -67,3 +67,24 @@ export function resolveRecipients({ kind, student, loginEmail, bounced = new Set
   const emails = [...all].filter((email) => !bounced.has(email));
   return { emails, skip: emails.length ? null : 'no_recipient' };
 }
+
+/**
+ * Did an alert reach nobody because something broke? `results` is one entry per channel:
+ * `{ threw: true }` or `{ result }` with whatever the adapter returned. A channel delivered
+ * when it reported a count above zero (in-app returns 1 or 0, email `{ sent }`); a result we
+ * do not recognise (a custom adapter returning nothing) is taken as delivered. A channel is
+ * broken when it threw or reported failed sends. Only "something broke and nothing was
+ * delivered" is a failure: a daily-limit skip, or a learner nobody can reach on one channel,
+ * is not, so the dedupe claim stays and nothing retries in a loop.
+ */
+export function deliveryFailed(results) {
+  const delivered = ({ threw, result }) => {
+    if (threw) return false;
+    if (typeof result === 'number') return result > 0;
+    if (result && typeof result === 'object' && 'sent' in result) return result.sent > 0;
+    return true;
+  };
+  const broken = ({ threw, result }) =>
+    Boolean(threw) || (result && typeof result === 'object' && result.failed > 0);
+  return results.some(broken) && !results.some(delivered);
+}

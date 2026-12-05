@@ -2,7 +2,7 @@ import { Tenant } from '../../models/Tenant.js';
 import { Student } from '../../models/Student.js';
 import { User } from '../../models/User.js';
 import { AlertLog } from '../../models/AlertLog.js';
-import { alertEnabled, resolveRecipients } from '../../utils/alertRules.js';
+import { alertEnabled, deliveryFailed, resolveRecipients } from '../../utils/alertRules.js';
 import { buildAlertMessage } from '../../utils/alertTemplates.js';
 import { queueEmail } from '../email.service.js';
 import { logger } from '../../utils/logger.js';
@@ -15,6 +15,9 @@ import { DEFAULT_ADAPTERS } from './adapters.js';
 // is built from an explicit whitelist of one learner's own data (templates in utils).
 //
 // Dedupe: the unique `AlertLog` key, claimed in the database (see models/AlertLog.js).
+
+// Three attempts a minute apart (then longer), so a provider outage of a few minutes loses nothing.
+const RETRY_OPTIONS = { attempts: 3, backoff: { type: 'exponential', delay: 60_000 } };
 
 const isDuplicateKey = (err) => err?.code === 11000;
 
@@ -57,7 +60,7 @@ async function bouncedAmong(emails) {
  * not_found | failed. `sent` means delivery was attempted; per-channel counts ride along.
  */
 export async function sendAlert(
-  { tenant, tenantId, student, studentId, kind, payload, dedupeKey, claim },
+  { tenant, tenantId, student, studentId, kind, payload, dedupeKey, claim, release },
   { adapters = DEFAULT_ADAPTERS } = {}
 ) {
   try {
@@ -96,12 +99,25 @@ export async function sendAlert(
 
     const ctx = { tenant: centre, student: learner, kind, payload, emails, message };
     const out = { status: 'sent' };
+    const results = [];
     for (const adapter of adapters) {
       try {
         out[adapter.name] = await adapter.deliver(ctx);
+        results.push({ result: out[adapter.name] });
       } catch (err) {
+        results.push({ threw: true });
         logger.warn({ err, channel: adapter.name, kind }, 'Alert channel failed');
       }
+    }
+
+    if (deliveryFailed(results)) {
+      // Nobody was told. Give the key back so the next attempt can send; the queued job
+      // (claim: false) keeps it, so a trigger cannot queue a twin while BullMQ retries.
+      if (dedupeKey && claim !== false) {
+        const give = release ?? (claim ? null : (key) => releaseAlert(centre._id, key));
+        if (give) await Promise.resolve(give(dedupeKey)).catch(() => {});
+      }
+      return { ...out, status: 'failed', retryable: true };
     }
     return out;
   } catch (err) {
@@ -122,9 +138,19 @@ export async function enqueueAlert({ tenant, studentId, kind, payload, dedupeKey
     const first = await claimAlert(tenant._id, dedupeKey, { kind, studentId });
     if (!first) return { status: 'duplicate' };
     try {
-      await queueEmail('parentAlert', [
-        { tenantId: String(tenant._id), studentId: String(studentId), kind, payload },
-      ]);
+      await queueEmail(
+        'parentAlert',
+        [
+          {
+            tenantId: String(tenant._id),
+            studentId: String(studentId),
+            kind,
+            payload,
+            dedupeKey,
+          },
+        ],
+        RETRY_OPTIONS
+      );
     } catch (err) {
       await releaseAlert(tenant._id, dedupeKey).catch(() => {});
       logger.warn({ err, kind, dedupeKey }, 'Could not queue an alert');

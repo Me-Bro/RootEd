@@ -1,6 +1,12 @@
 // TICKET-012 phase 5: the pure rules behind parent alerts: which switch applies, who may be
 // told, the dedupe key and the message of each kind. Payloads are whitelists (R35, V8).
-import { ALERT_KINDS, alertEnabled, alertKey, resolveRecipients } from '../utils/alertRules.js';
+import {
+  ALERT_KINDS,
+  alertEnabled,
+  alertKey,
+  deliveryFailed,
+  resolveRecipients,
+} from '../utils/alertRules.js';
 import { buildAlertMessage } from '../utils/alertTemplates.js';
 
 const centre = (settings, orgType = 'coaching_tuition_center') => ({
@@ -278,5 +284,33 @@ describe('buildAlertMessage', () => {
     expect(() =>
       buildAlertMessage({ kind: 'nonsense', tenant: ranked, studentName: 'A', payload: {} })
     ).toThrow();
+  });
+});
+
+describe('deliveryFailed', () => {
+  const failedEmail = { result: { sent: 0, failed: 1, skipped: 0 } };
+
+  test('every channel threw, or reported only failures', () => {
+    expect(deliveryFailed([{ threw: true }])).toBe(true);
+    expect(deliveryFailed([{ result: 0 }, failedEmail])).toBe(true);
+    expect(deliveryFailed([{ threw: true }, failedEmail])).toBe(true);
+  });
+
+  test('one channel delivering is enough, whatever the other did', () => {
+    expect(deliveryFailed([{ result: 1 }, failedEmail])).toBe(false);
+    expect(deliveryFailed([{ threw: true }, { result: { sent: 2, failed: 1, skipped: 0 } }])).toBe(
+      false
+    );
+  });
+
+  test('a skip or an unreachable channel is not a failure', () => {
+    expect(deliveryFailed([{ result: 0 }, { result: { sent: 0, failed: 0, skipped: 2 } }])).toBe(
+      false
+    );
+    expect(deliveryFailed([])).toBe(false);
+  });
+
+  test('a custom adapter that returns nothing counts as delivered', () => {
+    expect(deliveryFailed([{ threw: true }, { result: undefined }])).toBe(false);
   });
 });
