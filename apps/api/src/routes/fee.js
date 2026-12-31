@@ -6,6 +6,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requirePermission, userHasPermission } from '../middleware/requirePermission.js';
 import { requireSeatsOrg } from '../middleware/requireSeatsOrg.js';
 import { requireCycleBilling } from '../middleware/requireCycleBilling.js';
+import { requireFeeLedgerOrg } from '../middleware/requireFeeLedgerOrg.js';
 import { requireCoachingOrg, requireFeature } from '../middleware/requireCoachingOrg.js';
 import { validate } from '../middleware/validate.js';
 import { AppError } from '../middleware/errorHandler.js';
@@ -39,6 +40,7 @@ import {
   removeOneOff,
   resumeBilling,
   setCyclePlan,
+  startBatchPlans,
 } from '../services/feePlan.service.js';
 import { isBillingAssignment, dayStringOf } from '../utils/billingCycle.js';
 import { ledgersFor } from '../services/feePlanLedger.service.js';
@@ -68,6 +70,7 @@ import {
   updateFeeStructureSchema,
   assignFeeStructureSchema,
   setStudentFeeStructureSchema,
+  startBatchPlansSchema,
   pauseBillingSchema,
   resumeBillingSchema,
   cloneFeeStructureSchema,
@@ -466,6 +469,48 @@ router.post(
       }
       const { sectionId, dueDate } = req.body;
       const result = await assignFeesToSection(sectionId, req.params.id, req.tenant._id, dueDate);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Tuition profile (TICKET-013): start a cycle plan for every active learner of a batch
+// that has none. Learners who already have a plan are skipped, so a repeat is harmless.
+router.post(
+  '/structures/:id/start-plans',
+  requireCoachingOrg,
+  requireFeature('cycleBilling', 'Monthly plans belong to the tuition profile'),
+  requirePermission('fees:write'),
+  validate(startBatchPlansSchema),
+  async (req, res, next) => {
+    try {
+      const tenantId = req.tenant._id;
+      const structure = await findAssignableStructure(tenantId, req.params.id);
+      if (!structure) return res.status(404).json({ error: 'Fee structure not found' });
+
+      const { classId, startDate } = req.body;
+      const result = await startBatchPlans({
+        tenant: req.tenant,
+        structure,
+        classId,
+        startDay: startDate,
+      });
+      await auditLog({
+        actorId: req.user.sub,
+        tenantId: tenantId.toString(),
+        action: 'feeStructure.startPlans',
+        target: { model: 'FeeStructure', id: structure._id },
+        after: {
+          classId,
+          startDate: startDate ?? null,
+          created: result.created,
+          skipped: result.skipped,
+          failed: result.failed.length,
+        },
+        ip: req.ip,
+      });
       res.json(result);
     } catch (err) {
       next(err);
@@ -1335,7 +1380,7 @@ router.get(
 // from their computed ledger, so this agrees with each learner's own fee page.
 router.get(
   '/reports/pending',
-  requireSeatsOrg,
+  requireFeeLedgerOrg,
   requirePermission('fees:read'),
   async (req, res, next) => {
     try {

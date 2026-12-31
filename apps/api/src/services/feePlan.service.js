@@ -2,6 +2,8 @@ import { FeeStructure } from '../models/FeeStructure.js';
 import { FeeAssignment } from '../models/FeeAssignment.js';
 import { FeePayment } from '../models/FeePayment.js';
 import { Student } from '../models/Student.js';
+import { Class } from '../models/Class.js';
+import { Section } from '../models/Section.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { assignFeesToStudents } from './fee.service.js';
 import { assignSeat, endAllAllocationsFor } from './seat.service.js';
@@ -250,6 +252,58 @@ export async function reopenBilling({ tenant, studentId, onDay }) {
   plan.billing.endedOn = undefined;
   await savePlan(plan);
   return plan;
+}
+
+/**
+ * Start `structure`'s plan for every active learner of a batch (a `Class`) that has none
+ * (TICKET-013). A learner who already has a plan, on any structure, is skipped and never
+ * moved; walk-ins and learners who are not active are not touched. One learner failing
+ * does not stop the rest: it is reported in `failed`. Safe to run again.
+ * Returns { created, skipped, failed: [{ studentId, error }] }.
+ */
+export async function startBatchPlans({ tenant, structure, classId, startDay, now = new Date() }) {
+  const tenantId = tenant._id;
+  if (!structure.cycle) throw new AppError('This fee structure has no billing cycle', 422);
+  if (startDay) assertStartDay(startDay, dayStringInTz(now, tenant.timezone));
+
+  const batch = await Class.findOne({ _id: classId, tenantId }, '_id').lean();
+  if (!batch) throw new AppError('Batch not found', 404);
+
+  const sections = await Section.find({ tenantId, classId }, '_id').lean();
+  const learners = await Student.find(
+    {
+      tenantId,
+      sectionId: { $in: sections.map((s) => s._id) },
+      status: 'active',
+      kind: { $ne: 'walk_in' },
+    },
+    '_id'
+  ).lean();
+  const planned = new Set(
+    (
+      await FeeAssignment.find(
+        { tenantId, studentId: { $in: learners.map((l) => l._id) }, billing: { $exists: true } },
+        'studentId'
+      ).lean()
+    ).map((a) => String(a.studentId))
+  );
+
+  const result = { created: 0, skipped: 0, failed: [] };
+  for (const learner of learners) {
+    if (planned.has(String(learner._id))) {
+      result.skipped += 1;
+      continue;
+    }
+    try {
+      await setCyclePlan({ tenant, studentId: learner._id, structure, startDay, now });
+      result.created += 1;
+    } catch (err) {
+      // A plan made between the read above and the write: the learner has one, so skip.
+      if (err instanceof AppError && err.status === 409) result.skipped += 1;
+      else result.failed.push({ studentId: learner._id, error: err.message });
+    }
+  }
+  return result;
 }
 
 /** Assign a one-off structure (no cycle, no plan) to the learner, alongside the rest. */

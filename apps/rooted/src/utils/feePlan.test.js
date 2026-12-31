@@ -4,6 +4,9 @@ import {
   earliestStartDay,
   splitFeeStructures,
   cyclePrice,
+  firstCycleCharge,
+  overdueOnArrival,
+  planRowSummary,
   cycleStartText,
   dayText,
   planActions,
@@ -11,6 +14,122 @@ import {
   statusTransitions,
 } from './feePlan.js';
 import { MAX_BACKDATE_DAYS } from '@rooted/shared/schemas';
+
+// The first cycle of a plan is prorated by the days left in it: the same rule as the
+// server's ledger (utils/billingCycle.js), shown before the owner confirms.
+test('a monthly plan started mid-month bills the days left, rounded to the rupee', () => {
+  assert.deepEqual(firstCycleCharge({ cycle: 'monthly', price: 3000, startDay: '2026-06-21' }), {
+    charge: 1000,
+    activeDays: 10,
+    daysInCycle: 30,
+  });
+  // 31 days: 3000 x 15 / 31 = 1451.6 -> 1452
+  assert.equal(
+    firstCycleCharge({ cycle: 'monthly', price: 3000, startDay: '2026-07-17' }).charge,
+    1452
+  );
+});
+
+test('a plan started on the first of the month bills the whole cycle', () => {
+  assert.deepEqual(firstCycleCharge({ cycle: 'monthly', price: 3000, startDay: '2026-06-01' }), {
+    charge: 3000,
+    activeDays: 30,
+    daysInCycle: 30,
+  });
+});
+
+test('a weekly plan counts from the start day to Sunday', () => {
+  // 2026-06-17 is a Wednesday: Wed, Thu, Fri, Sat, Sun = 5 of 7 days.
+  assert.deepEqual(firstCycleCharge({ cycle: 'weekly', price: 700, startDay: '2026-06-17' }), {
+    charge: 500,
+    activeDays: 5,
+    daysInCycle: 7,
+  });
+});
+
+test('February and a leap year use their own length', () => {
+  assert.equal(
+    firstCycleCharge({ cycle: 'monthly', price: 2800, startDay: '2028-02-15' }).daysInCycle,
+    29
+  );
+  assert.equal(
+    firstCycleCharge({ cycle: 'monthly', price: 2800, startDay: '2027-02-15' }).daysInCycle,
+    28
+  );
+});
+
+test('no price, no cycle or no day is no charge', () => {
+  assert.equal(firstCycleCharge({ cycle: 'monthly', price: 0, startDay: '2026-06-21' }), null);
+  assert.equal(firstCycleCharge({ cycle: undefined, price: 100, startDay: '2026-06-21' }), null);
+  assert.equal(firstCycleCharge({ cycle: 'monthly', price: 100, startDay: '' }), null);
+});
+
+// A one-off fee keeps the structure's own due date however late the learner joins, so a late
+// joiner can be overdue the moment the fee is assigned (TICKET-013 R17).
+test('a one-off whose due date has passed is overdue on arrival', () => {
+  const now = new Date('2026-06-21T05:00:00Z');
+  assert.equal(overdueOnArrival({ dueDate: '2026-06-10T00:00:00.000Z' }, now), '2026-06-10');
+  // With installments the last one is the due date.
+  assert.equal(
+    overdueOnArrival(
+      {
+        dueDate: '2026-01-01T00:00:00.000Z',
+        installments: [
+          { dueDate: '2026-05-01T00:00:00.000Z' },
+          { dueDate: '2026-08-01T00:00:00.000Z' },
+        ],
+      },
+      now
+    ),
+    null
+  );
+  assert.equal(overdueOnArrival({ dueDate: '2026-06-21T00:00:00.000Z' }, now), null);
+  assert.equal(overdueOnArrival({}, now), null);
+  assert.equal(
+    overdueOnArrival({ cycle: 'monthly', dueDate: '2026-01-01T00:00:00.000Z' }, now),
+    null
+  );
+});
+
+// The fee assignments list shows a plan by its cycle price and what it owes, not by a stored
+// total and due date (a plan has neither): TICKET-013 R12.
+test('a plan row is summarised by its cycle price, overdue amount and next due day', () => {
+  const row = {
+    totalAmount: 1500,
+    billing: {
+      segments: [
+        { cycle: 'monthly', amount: 1200 },
+        { cycle: 'monthly', amount: 1500 },
+      ],
+    },
+    ledger: {
+      state: 'active',
+      overdue: 1500,
+      payableNow: 3000,
+      nextDue: { amount: 1500, dueOn: '2026-05-31' },
+    },
+  };
+  assert.deepEqual(planRowSummary(row), {
+    cycle: 'monthly',
+    price: 1500,
+    state: 'active',
+    overdue: 1500,
+    nextDueOn: '2026-05-31',
+  });
+  // Paid up: nothing overdue, no next due day.
+  assert.deepEqual(
+    planRowSummary({
+      billing: { segments: [{ cycle: 'weekly', amount: 700 }] },
+      ledger: { state: 'paused', overdue: 0, nextDue: null },
+    }),
+    { cycle: 'weekly', price: 700, state: 'paused', overdue: 0, nextDueOn: null }
+  );
+});
+
+test('a one-off row has no plan summary', () => {
+  assert.equal(planRowSummary({ totalAmount: 500, status: 'unpaid' }), null);
+  assert.equal(planRowSummary(undefined), null);
+});
 
 test('the earliest start day is 31 days back', () => {
   assert.equal(MAX_BACKDATE_DAYS, 31);

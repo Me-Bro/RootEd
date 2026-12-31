@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { hasSeats, hasAutoNumbers, hasOneTierBatches } from '@rooted/shared/utils';
+import { hasSeats, hasAutoNumbers, hasOneTierBatches, hasCoachingOrg } from '@rooted/shared/utils';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight } from 'lucide-react';
 import api from '../../lib/api.js';
@@ -25,7 +25,14 @@ import StudentExtraFields from '../../components/students/StudentExtraFields.jsx
 import { formFromStudent, studentPayload } from '../../components/students/studentForm.js';
 import { useAuth } from '../../contexts/useAuth.js';
 import { localDayString } from '../../utils/studyCenter.js';
-import { earliestStartDay } from '../../utils/feePlan.js';
+import {
+  cyclePrice,
+  dayText,
+  earliestStartDay,
+  firstCycleCharge,
+  overdueOnArrival,
+} from '../../utils/feePlan.js';
+import { formatCurrency } from '../../utils/intl.js';
 import { noticeFromCreated } from '../../utils/studentAdded.js';
 import { coachingBatchSubtitle } from '../../utils/coachingBatch.js';
 
@@ -57,16 +64,27 @@ function AddStudentModal({ open, onOpenChange, onAdded, sections, classes, canCr
     gcTime: 0,
   });
 
-  // Study centers pick one fee structure here (plans are sold at the desk instead).
-  // A role without fees:read gets a 403, so the field simply does not show.
+  // Study, coaching and tuition centers pick one fee structure here (study-center plans
+  // are sold at the desk instead). A role without fees:read gets a 403, so the field
+  // simply does not show.
+  const feeOnForm = autoAdmission || hasCoachingOrg(orgType);
   const { data: feeStructures = [] } = useQuery({
     queryKey: ['fee-structures', 'for-student-form'],
     queryFn: () => api.get('/fee/structures').then((r) => r.data),
-    enabled: autoAdmission && open,
+    enabled: feeOnForm && open,
     retry: false,
   });
   const assignable = feeStructures.filter((s) => s.isActive !== false && !s.plan?.kind);
   const chosenStructure = assignable.find((s) => s._id === form.feeStructureId);
+  // A learner who joins mid-cycle is billed for the days left: show that amount up front.
+  const firstCycle = chosenStructure?.cycle
+    ? firstCycleCharge({
+        cycle: chosenStructure.cycle,
+        price: cyclePrice(chosenStructure),
+        startDay: form.feeStructureStartDate || localDayString(),
+      })
+    : null;
+  const lateSince = overdueOnArrival(chosenStructure);
 
   const mutation = useMutation({
     mutationFn: (data) =>
@@ -251,7 +269,26 @@ function AddStudentModal({ open, onOpenChange, onAdded, sections, classes, canCr
               <p className="text-xs text-muted-foreground">
                 {t('studyCenter.plan.billing.startHint')}
               </p>
+              {firstCycle && (
+                <p className="text-xs font-medium" data-testid="first-cycle-note">
+                  {t('academic.students.firstCycleNote', {
+                    charge: formatCurrency(firstCycle.charge),
+                    days: firstCycle.activeDays,
+                    total: firstCycle.daysInCycle,
+                    price: formatCurrency(cyclePrice(chosenStructure)),
+                  })}
+                </p>
+              )}
             </div>
+          )}
+          {lateSince && (
+            <p
+              className="text-xs text-amber-700 dark:text-amber-400 sm:col-span-2"
+              role="status"
+              data-testid="late-fee-warning"
+            >
+              {t('academic.students.lateFeeWarning', { date: dayText(lateSince) })}
+            </p>
           )}
           <StudentExtraFields form={form} setForm={setForm} orgType={orgType} />
           {error && <p className="text-sm text-destructive sm:col-span-2">{error}</p>}

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { hasSeats } from '@rooted/shared/utils';
 import api from '../../lib/api.js';
 import { Badge } from '../../components/ui/Badge.jsx';
 import { Card, CardContent } from '../../components/ui/Card.jsx';
@@ -40,6 +41,9 @@ export default function PendingFeesPage() {
   const [view, setView] = useState('student');
   const [q, setQ] = useState('');
   const canOpenLearner = (user?.permissions ?? []).includes('students:read');
+  // A study center's learner page has a Billing tab; a coaching or tuition center's shows the
+  // plan and fees in its Fees card, so there is no tab to open.
+  const billingTab = hasSeats(user?.orgType) ? 'billing' : undefined;
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['pending-fees', view, view === 'student' ? q : ''],
@@ -60,7 +64,7 @@ export default function PendingFeesPage() {
     canOpenLearner ? (
       <Link
         className="hover:underline"
-        {...studentLink(l.studentId, { from: 'pending', tab: 'billing' })}
+        {...studentLink(l.studentId, { from: 'pending', tab: billingTab })}
       >
         {l.name}
       </Link>

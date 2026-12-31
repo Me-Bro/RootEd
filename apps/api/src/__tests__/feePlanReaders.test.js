@@ -455,7 +455,9 @@ describe('collection summary', () => {
       totalAssigned: 3000,
       totalCollected: 500,
       overdueTotal: 1000,
-      defaulterCount: 0,
+      // TICKET-013: an overdue plan is a defaulter, counted once (its overdue amount is
+      // already in overdueTotal through the ledger).
+      defaulterCount: 1,
     });
   });
 });

@@ -343,7 +343,8 @@ function PrincipalDashboard() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const navigate = useNavigate();
-  // A study center bills by cycle from each learner's own start date: no defaulters.
+  // A study center bills by cycle from each learner's own start date: no defaulters tile (its
+  // Pending fees page is the list). A tuition center's overdue plans do count (TICKET-013).
   const seatsOrg = hasSeats(user?.orgType);
   const showDefaulters = !seatsOrg;
   const [selectedDate, setSelectedDate] = useState(todayParam());
@@ -478,7 +479,14 @@ function PrincipalDashboard() {
                   amount: feeSummary.overdueTotal.toLocaleString('en-IN'),
                 })
               : undefined,
-            onTap: () => navigate('/dashboard/finance'),
+            // A coaching or tuition center reads who owes what on Pending fees, which
+            // lists cycle plans and one-off fees together (TICKET-013).
+            onTap: () =>
+              navigate(
+                hasCoachingOrg(user?.orgType) && (user?.permissions ?? []).includes('fees:read')
+                  ? '/fee/pending'
+                  : '/dashboard/finance'
+              ),
           },
         ]
       : []),

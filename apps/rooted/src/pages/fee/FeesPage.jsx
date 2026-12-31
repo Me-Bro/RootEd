@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import api from '../../lib/api.js';
 import { Badge } from '../../components/ui/Badge.jsx';
 import { Button } from '../../components/ui/Button.jsx';
@@ -16,9 +17,9 @@ import { formatCurrency, formatDate } from '../../utils/intl.js';
 import { PageHeader } from '../../components/ui/PageHeader.jsx';
 import { DataTable, TableRow, TableCell } from '../../components/ui/DataTable.jsx';
 import { RecordList, RecordListItem } from '../../components/ui/RecordList.jsx';
-import { hasSeats } from '@rooted/shared/utils';
+import { hasFeeLedger, hasSeats } from '@rooted/shared/utils';
 import { useAuth } from '../../contexts/useAuth.js';
-import { assignmentRow } from '../../utils/feePlan.js';
+import { assignmentRow, planRowSummary } from '../../utils/feePlan.js';
 import CollectPaymentModal from '../../components/fee/CollectPaymentModal.jsx';
 import RefundPaymentModal from '../../components/fee/RefundPaymentModal.jsx';
 import StudentNameLink from '../../components/fee/StudentNameLink.jsx';
@@ -26,8 +27,9 @@ import StudentNameLink from '../../components/fee/StudentNameLink.jsx';
 // Defaulters leads: chasing 160 unpaid + 254 partial assignments (₹1.98Cr
 // outstanding) is this module's real job, not an afterthought behind two
 // other tabs. See docs/mobile-ui/17-fee-collection-approved.html.
-// A study center bills by cycle from each learner's own start date, so there is no
-// single due date to be a defaulter of: it has no Defaulters tab.
+// A study center bills by cycle from each learner's own start date and has no Defaulters
+// tab (its Pending fees page is the list). A tuition center's cycle plans do appear here,
+// as a defaulter once a closed cycle is unpaid (TICKET-013).
 const TAB_IDS = ['defaulters', 'assignments', 'payments'];
 const SEATS_TAB_IDS = ['assignments', 'payments'];
 
@@ -197,6 +199,20 @@ function AssignmentsTab() {
     },
   });
 
+  // A plan has no stored total or due date: show what one cycle costs, what is overdue and
+  // when the oldest unpaid cycle falls due (TICKET-013).
+  const planText = (plan) =>
+    t(
+      plan.cycle === 'weekly'
+        ? 'studyCenter.plan.billing.priceWeek'
+        : 'studyCenter.plan.billing.priceMonth',
+      { amount: formatCurrency(plan.price) }
+    );
+  const dueText = (a, plan) => {
+    if (plan) return plan.nextDueOn ? formatDate(`${plan.nextDueOn}T00:00:00Z`) : '';
+    return a.dueDate ? formatDate(a.dueDate) : '';
+  };
+
   const filtered = studentSearch
     ? assignments.filter((a) => {
         const name = `${a.studentId?.firstName ?? ''} ${a.studentId?.lastName ?? ''}`.toLowerCase();
@@ -237,13 +253,15 @@ function AssignmentsTab() {
       >
         {filtered.map((a) => {
           const row = assignmentRow(a);
+          const plan = planRowSummary(a);
+          const due = dueText(a, plan);
           return (
             <RecordListItem
               key={a._id}
               title={<StudentNameLink student={a.studentId} />}
-              meta={`${a.studentId?.admissionNo ?? '—'} · ${a.feeStructureId?.name ?? '—'} · ${formatCurrency(
-                a.totalAmount ?? 0
-              )}${a.dueDate ? ` · ${formatDate(a.dueDate)}` : ''}`}
+              meta={`${a.studentId?.admissionNo ?? '—'} · ${a.feeStructureId?.name ?? '—'} · ${
+                plan ? planText(plan) : formatCurrency(a.totalAmount ?? 0)
+              }${due ? ` · ${due}` : ''}`}
               trailing={<Badge variant={statusVariant(row.status)}>{row.status}</Badge>}
               footer={
                 row.canCollect && (
@@ -289,6 +307,8 @@ function AssignmentsTab() {
       >
         {filtered.map((a) => {
           const row = assignmentRow(a);
+          const plan = planRowSummary(a);
+          const due = dueText(a, plan);
           return (
             <TableRow key={a._id} className="bg-card">
               <TableCell className="px-4 py-3">
@@ -300,16 +320,21 @@ function AssignmentsTab() {
               <TableCell className="px-4 py-3 text-muted-foreground">
                 {a.feeStructureId?.name}
               </TableCell>
-              <TableCell className="px-4 py-3">{formatCurrency(a.totalAmount ?? 0)}</TableCell>
+              <TableCell className="px-4 py-3">
+                {plan ? planText(plan) : formatCurrency(a.totalAmount ?? 0)}
+                {plan?.overdue > 0 && (
+                  <span className="block text-xs text-destructive">
+                    {t('fee.collection.planOverdue', { amount: formatCurrency(plan.overdue) })}
+                  </span>
+                )}
+              </TableCell>
               <TableCell className="px-4 py-3 text-muted-foreground">
-                {formatCurrency(a.discountAmount ?? 0)}
+                {plan ? '—' : formatCurrency(a.discountAmount ?? 0)}
               </TableCell>
               <TableCell className="px-4 py-3">
                 <Badge variant={statusVariant(row.status)}>{row.status}</Badge>
               </TableCell>
-              <TableCell className="px-4 py-3 text-muted-foreground">
-                {a.dueDate ? formatDate(a.dueDate) : '—'}
-              </TableCell>
+              <TableCell className="px-4 py-3 text-muted-foreground">{due || '—'}</TableCell>
               <TableCell className="px-4 py-3">
                 {row.canCollect && (
                   <div className="flex gap-1.5">
@@ -482,6 +507,8 @@ function PaymentsTab() {
 
 function DefaultersTab() {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const permissions = user?.permissions ?? [];
   const [yearId, setYearId] = useState('');
 
   const { data: years = [] } = useQuery({
@@ -519,6 +546,11 @@ function DefaultersTab() {
             amount: formatCurrency(totalOutstanding),
           })}
         </p>
+      )}
+      {hasFeeLedger(user?.orgType) && permissions.includes('fees:read') && (
+        <Link className="text-sm font-medium text-primary hover:underline" to="/fee/pending">
+          {t('fee.collection.seePending')}
+        </Link>
       )}
 
       <div className="flex gap-3">

@@ -53,6 +53,13 @@ export function hasCoachingOrg(orgType) {
   return orgType === 'coaching_tuition_center';
 }
 
+// True where the fee ledger reports (Pending fees) apply: study centers and coaching/tuition
+// centers, whose one-off fees and cycle plans are both read from one pending list.
+// Schools and colleges keep the Defaulters list only.
+export function hasFeeLedger(orgType) {
+  return hasSeats(orgType) || hasCoachingOrg(orgType);
+}
+
 // True where a batch is the only tier: a Class that keeps exactly one hidden Section
 // mirroring it (services/batch.service.js). Study centers and coaching/tuition centers.
 export function hasOneTierBatches(orgType) {

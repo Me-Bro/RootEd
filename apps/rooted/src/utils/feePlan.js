@@ -26,6 +26,46 @@ export const cyclePrice = (structure) =>
 // the browser's timezone.
 const utc = (day) => new Date(`${day}T00:00:00Z`);
 
+const DAY_MS = 86_400_000;
+
+// What the first cycle of a plan comes to when billing starts on `startDay`: the price
+// times the days from the start to the end of that calendar month (or Monday-to-Sunday
+// week) over the cycle's days, rounded to the rupee. The same rule as the server's ledger
+// (utils/billingCycle.js), before any discount; shown so the owner sees the amount
+// before confirming. null when there is nothing to show.
+export function firstCycleCharge({ cycle, price, startDay }) {
+  if (!price || !startDay || (cycle !== 'monthly' && cycle !== 'weekly')) return null;
+  const start = utc(startDay);
+  let cycleStart;
+  let cycleEnd;
+  if (cycle === 'weekly') {
+    const sinceMonday = (start.getUTCDay() + 6) % 7;
+    cycleStart = start.getTime() - sinceMonday * DAY_MS;
+    cycleEnd = cycleStart + 7 * DAY_MS;
+  } else {
+    cycleStart = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1);
+    cycleEnd = Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1);
+  }
+  const daysInCycle = Math.round((cycleEnd - cycleStart) / DAY_MS);
+  const activeDays = Math.round((cycleEnd - start.getTime()) / DAY_MS);
+  return { charge: Math.round((price * activeDays) / daysInCycle), activeDays, daysInCycle };
+}
+
+// The day ("2026-06-10") a one-off structure fell due when that day is already past, else
+// null: the fee is assigned in full with the structure's own due date (its last installment
+// when it has installments), so a late joiner starts overdue. A cycle plan has no due date
+// (it bills from the learner's start day), so it never warns.
+export function overdueOnArrival(structure, now = new Date()) {
+  if (!structure || structure.cycle) return null;
+  const dates = structure.installments?.length
+    ? structure.installments.map((i) => i.dueDate)
+    : [structure.dueDate];
+  const times = dates.filter(Boolean).map((d) => new Date(d).getTime());
+  if (!times.length) return null;
+  const due = new Date(Math.max(...times)).toISOString().slice(0, 10);
+  return due < now.toISOString().slice(0, 10) ? due : null;
+}
+
 // "Mar 2027" for a month cycle, "15 Mar" for a week cycle (the page words it as
 // "Week of 15 Mar"). `locale` follows the app language.
 export function cycleStartText(cycle, start, locale = 'en-IN') {
@@ -45,6 +85,21 @@ export function dayText(day, locale = 'en-IN') {
     year: 'numeric',
     timeZone: 'UTC',
   }).format(utc(day));
+}
+
+// What a plan row of the fee assignments list shows: the price of its current cycle (its
+// last segment), the ledger state, what is overdue and the oldest unpaid cycle's due day.
+// null for a one-off, which shows its stored total and due date as it always did.
+export function planRowSummary(a) {
+  if (!a?.ledger || !a.billing?.segments?.length) return null;
+  const current = a.billing.segments[a.billing.segments.length - 1];
+  return {
+    cycle: current.cycle,
+    price: current.amount,
+    state: a.ledger.state,
+    overdue: a.ledger.overdue ?? 0,
+    nextDueOn: a.ledger.nextDue?.dueOn ?? null,
+  };
 }
 
 // How one row of the fee assignments list behaves. A monthly/weekly plan has no stored
