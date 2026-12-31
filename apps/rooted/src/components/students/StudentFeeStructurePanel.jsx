@@ -11,7 +11,10 @@ import { formatCurrency } from '../../utils/intl.js';
 import { apiError, localDayString } from '../../utils/studyCenter.js';
 import {
   cyclePrice,
+  dayText,
   earliestStartDay,
+  firstCycleCharge,
+  overdueOnArrival,
   planActions,
   splitFeeStructures,
 } from '../../utils/feePlan.js';
@@ -107,6 +110,17 @@ export default function StudentFeeStructurePanel({ studentId, canWrite }) {
   const { canPause, canResume } = planActions(plan);
   const choosing = canWrite && (!plan || changing) && plan?.state !== 'ended';
   const chosenStructure = cyclePlans.find((s) => s._id === choice);
+  // A learner who joins mid-cycle is billed for the days left in it: show that up front.
+  // A change from one plan to another prorates the same way, so it shows for both.
+  const firstCycle = chosenStructure
+    ? firstCycleCharge({
+        cycle: chosenStructure.cycle,
+        price: cyclePrice(chosenStructure),
+        startDay,
+      })
+    : null;
+  const chosenOneOff = addableOneOffs.find((s) => s._id === oneOffChoice);
+  const lateSince = overdueOnArrival(chosenOneOff);
 
   return (
     <div className="flex flex-col gap-4 text-sm">
@@ -186,6 +200,16 @@ export default function StudentFeeStructurePanel({ studentId, canWrite }) {
               </div>
               {chosenStructure && (
                 <p className="text-xs text-muted-foreground">{priceOf(chosenStructure)}</p>
+              )}
+              {firstCycle && (
+                <p className="text-xs font-medium" data-testid="first-cycle-note">
+                  {t('academic.students.firstCycleNote', {
+                    charge: formatCurrency(firstCycle.charge),
+                    days: firstCycle.activeDays,
+                    total: firstCycle.daysInCycle,
+                    price: formatCurrency(cyclePrice(chosenStructure)),
+                  })}
+                </p>
               )}
             </div>
           ))}
@@ -274,6 +298,15 @@ export default function StudentFeeStructurePanel({ studentId, canWrite }) {
               {t('studyCenter.plan.billing.addOneOff')}
             </Button>
           </div>
+        )}
+        {lateSince && (
+          <p
+            className="text-xs text-amber-700 dark:text-amber-400"
+            role="status"
+            data-testid="late-fee-warning"
+          >
+            {t('academic.students.lateFeeWarning', { date: dayText(lateSince, locale) })}
+          </p>
         )}
       </section>
 

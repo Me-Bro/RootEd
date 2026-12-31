@@ -24,7 +24,7 @@ import { drawReceipt } from '../utils/receiptPdf.js';
 import { loadReportCardLogo } from './reportCardLogo.service.js';
 import { scheduleLateCharge } from '../workers/feeLateCharge.worker.js';
 import { isBillingAssignment, settledSpan } from '../utils/billingCycle.js';
-import { zonedMidnight } from '../utils/dayKey.js';
+import { dayStringInTz, zonedMidnight } from '../utils/dayKey.js';
 import { ledgersFor, ledgerTotals, loadBillingLedger } from './feePlanLedger.service.js';
 
 const MAX_MUTATION_ATTEMPTS = 3;
@@ -487,25 +487,57 @@ export async function withBalances(tenantId, assignments, { cycles = false } = {
   });
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const dayNumber = (day) => Math.floor(Date.parse(`${day}T00:00:00Z`) / DAY_MS);
+
+// Everyone who owes past a due day. A one-off fee is overdue when its own `dueDate` has
+// passed and it is still unpaid or partial. A cycle plan has no `dueDate` and its stored
+// status is not authoritative (TICKET-008), so it is overdue when its computed ledger has
+// a closed cycle left to pay: its row carries `kind: 'plan'`, `balanceDue` = what is
+// overdue and `dueDate` = the due day of the oldest overdue cycle.
 export async function getDefaulters(tenantId, academicYearId) {
   const today = new Date();
-  const filter = {
-    tenantId,
-    status: { $in: ['unpaid', 'partial'] },
-    dueDate: { $lt: today },
-  };
-  if (academicYearId) filter.academicYearId = academicYearId;
+  const scope = { tenantId };
+  if (academicYearId) scope.academicYearId = academicYearId;
+  const populate = (query) =>
+    query
+      .populate('studentId', 'firstName lastName admissionNo sectionId')
+      .populate('feeStructureId', 'name')
+      .lean();
 
-  const assignments = await FeeAssignment.find(filter)
-    .populate('studentId', 'firstName lastName admissionNo sectionId')
-    .populate('feeStructureId', 'name')
-    .lean();
+  const [oneOffs, plans, tenant] = await Promise.all([
+    populate(
+      FeeAssignment.find({
+        ...scope,
+        status: { $in: ['unpaid', 'partial'] },
+        dueDate: { $lt: today },
+      })
+    ),
+    populate(
+      FeeAssignment.find({ ...scope, billing: { $exists: true }, status: { $ne: 'waived' } })
+    ),
+    Tenant.findById(tenantId, 'timezone').lean(),
+  ]);
 
-  return (await withBalances(tenantId, assignments)).map((a) => ({
+  const oneOffRows = (await withBalances(tenantId, oneOffs)).map((a) => ({
     ...a,
-    daysOverdue: Math.floor((today - new Date(a.dueDate)) / (1000 * 60 * 60 * 24)),
+    daysOverdue: Math.floor((today - new Date(a.dueDate)) / DAY_MS),
     overdueInstallments: (a.installments || []).filter(
       (i) => i.status !== 'paid' && new Date(i.dueDate) < today
     ).length,
   }));
+
+  const todayDay = dayStringInTz(today, tenant?.timezone);
+  const planRows = (await withBalances(tenantId, plans))
+    .filter((a) => a.ledger?.overdue > 0 && a.ledger.nextDue)
+    .map((a) => ({
+      ...a,
+      kind: 'plan',
+      dueDate: new Date(`${a.ledger.nextDue.dueOn}T00:00:00Z`),
+      daysOverdue: dayNumber(todayDay) - dayNumber(a.ledger.nextDue.dueOn),
+      overdueInstallments: 0,
+      installments: [],
+    }));
+
+  return [...oneOffRows, ...planRows];
 }

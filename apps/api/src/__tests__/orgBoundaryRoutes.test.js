@@ -59,6 +59,7 @@ const { default: expenseRouter } = await import('../routes/expense.js');
 const { requireSeatsOrg, rejectSeatsOrg } = await import('../middleware/requireSeatsOrg.js');
 const { requireCycleBilling } = await import('../middleware/requireCycleBilling.js');
 const { requireCoachingOrg } = await import('../middleware/requireCoachingOrg.js');
+const { requireFeeLedgerOrg } = await import('../middleware/requireFeeLedgerOrg.js');
 const { signAccessToken, hashPassword } = await import('../services/auth.service.js');
 const { errorHandler } = await import('../middleware/errorHandler.js');
 
@@ -100,6 +101,7 @@ function discover(router, prefix) {
     if (handles.includes(rejectSeatsOrg)) gates.push('reject');
     if (handles.includes(requireCycleBilling)) gates.push('cycle');
     if (handles.includes(requireCoachingOrg)) gates.push('coaching');
+    if (handles.includes(requireFeeLedgerOrg)) gates.push('ledger');
     for (const method of Object.keys(layer.route.methods)) {
       found.push({
         key: `${method.toUpperCase()} ${prefix}${layer.route.path === '/' ? '' : layer.route.path}`,
@@ -138,7 +140,6 @@ const SEATS_ONLY_ROUTES = [
   'GET /fee/reports/expiring-plans',
   'GET /fee/reports/finance-overview',
   'GET /fee/reports/monthly-collection',
-  'GET /fee/reports/pending',
   'GET /me/seat',
   'PATCH /academic/seat-allocations/:id',
   'PATCH /academic/seats/:id',
@@ -154,6 +155,8 @@ const SEATS_ONLY_ROUTES = [
   'POST /fee/sales/:id/void',
   'POST /me/visits/scan',
 ];
+// Fee ledger reports (requireFeeLedgerOrg): study centers and coaching/tuition centers.
+const FEE_LEDGER_ROUTES = ['GET /fee/reports/pending'];
 // Cycle billing: study centers, and coaching/tuition centers on the tuition profile.
 const CYCLE_BILLING_ROUTES = [
   'DELETE /fee/students/:studentId/assignments/:id',
@@ -199,6 +202,7 @@ const COACHING_ONLY_ROUTES = [
   'POST /academic/sessions',
   'POST /academic/sessions/:id/attendance',
   'POST /academic/sessions/generate',
+  'POST /fee/structures/:id/start-plans',
   'POST /fee/students/:studentId/exit-refund',
 ].sort();
 const NON_COACHING_ORGS = ['school', 'college', 'study_center'];
@@ -390,6 +394,30 @@ describe('coaching-only routes', () => {
       }
       const centre = await call(key, 'coaching_tuition_center');
       expect(centre.body.error).not.toBe(GATE_MESSAGE);
+    }
+  );
+});
+
+describe('fee-ledger routes', () => {
+  test('are exactly the reviewed list', () => {
+    expect(gatedKeys('ledger')).toEqual(FEE_LEDGER_ROUTES);
+  });
+
+  test.each(FEE_LEDGER_ROUTES.map((key) => [key]))(
+    '%s is refused for school and college, open to a study center and a coaching center',
+    async (key) => {
+      for (const orgType of ['school', 'college']) {
+        const res = await call(key, orgType);
+        expect({ orgType, status: res.status, error: res.body.error }).toEqual({
+          orgType,
+          status: 403,
+          error: GATE_MESSAGE,
+        });
+      }
+      for (const orgType of ['study_center', 'coaching_tuition_center']) {
+        const res = await call(key, orgType);
+        expect({ orgType, error: res.body.error }).not.toEqual({ orgType, error: GATE_MESSAGE });
+      }
     }
   );
 });

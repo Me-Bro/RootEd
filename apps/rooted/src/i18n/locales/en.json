@@ -919,7 +919,9 @@
       "rosterCount_other": "{{count}} students",
       "loadingMore": "Loading more…",
       "loadMore": "Load more",
-      "warning_under_16": "Note: this learner is under 16. Coaching guidelines advise against enrolling learners under 16."
+      "warning_under_16": "Note: this learner is under 16. Coaching guidelines advise against enrolling learners under 16.",
+      "firstCycleNote": "First cycle: {{charge}} for {{days}} of {{total}} days. Later cycles are {{price}}, charged in full.",
+      "lateFeeWarning": "This fee fell due on {{date}}. It is assigned in full and will be overdue from today. Apply a discount afterwards if the learner joined late."
     },
     "myClasses": {
       "title": "My classes",
@@ -1797,10 +1799,21 @@
       "deactivate": "Deactivate",
       "frozenNotOwner": "Ask the owner to change this fee, or create a new fee structure for the new price.",
       "overrideReason": "Reason for changing the price (owner only)",
-      "overrideHint": "The guideline is that a fee is not changed once learners are on it. Your reason is saved in the audit log."
+      "overrideHint": "The guideline is that a fee is not changed once learners are on it. Your reason is saved in the audit log.",
+      "startPlans": "Start plans for a batch",
+      "startPlansTitle": "Start plans for a batch",
+      "startPlansBatch": "Batch",
+      "startPlansChooseBatch": "Choose a batch",
+      "startPlansHint": "Every active learner of the batch who has no plan yet starts on this plan from this day. Learners who already have a plan are skipped, so you can run it again safely.",
+      "startingPlans": "Starting...",
+      "startPlansDone": "Started {{created}} plans. Skipped {{skipped}} learners who already have one.",
+      "startPlansFailed": "Plans could not be started",
+      "startPlansFailedCount": "{{count}} learners could not be started. Open each learner to see why."
     },
     "collection": {
       "backToFees": "Back to fees",
+      "planOverdue": "Overdue {{amount}}",
+      "seePending": "See pending fees by learner and by month",
       "paymentFailed": "Payment failed",
       "verificationFailed": "Payment verification failed",
       "initiateFailed": "Failed to initiate online payment",

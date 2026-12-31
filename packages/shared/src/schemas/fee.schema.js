@@ -127,6 +127,15 @@ export const setStudentFeeStructureSchema = z.object({
   startDate: optional(dayStringSchema),
 });
 
+// Tuition centers (TICKET-013): start a cycle plan for every active learner of a batch
+// that has none. `startDate` is the first billable day (default today, up to 31 days back).
+export const startBatchPlansSchema = z
+  .object({
+    classId: objectId,
+    startDate: optional(dayStringSchema),
+  })
+  .strict();
+
 // Study centers, owner only: pause a learner's billing from `on` (their seats are
 // released), or resume it from `on`, optionally giving them a seat again.
 export const pauseBillingSchema = z.object({ on: dayStringSchema }).strict();

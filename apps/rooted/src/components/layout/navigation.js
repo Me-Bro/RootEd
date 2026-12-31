@@ -342,6 +342,8 @@ export function getNavGroups(t, orgType) {
           icon: CreditCard,
           permission: 'fees:read',
           seatsOnly: true,
+          // One list of what is owed, for one-off fees and cycle plans alike (TICKET-013).
+          alsoCoaching: true,
         },
         {
           to: '/fee/finance',

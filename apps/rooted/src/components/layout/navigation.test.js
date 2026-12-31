@@ -75,6 +75,8 @@ const TUITION = [
   '/leads',
   '/me/sessions',
   '/me/tests',
+  // Pending fees reads one-off fees and cycle plans alike (TICKET-013).
+  '/fee/pending',
 ].sort();
 
 const STUDY_CENTER = [
@@ -209,16 +211,16 @@ test('a coaching / tuition centre sees the centre page but no other seats-only i
 });
 
 test('no org other than a study center is ever shown a seats-only item', () => {
-  const seatsOnly = getNavGroups(t, 'study_center')
-    .flatMap((g) => g.items)
-    .filter((i) => i.seatsOnly)
-    .map((i) => i.to);
+  const items = getNavGroups(t, 'study_center').flatMap((g) => g.items);
+  const seatsOnly = items.filter((i) => i.seatsOnly).map((i) => i.to);
+  const alsoCoaching = new Set(items.filter((i) => i.seatsOnly && i.alsoCoaching).map((i) => i.to));
   assert.ok(seatsOnly.length >= 8, 'the seats-only items are still marked');
+  // The centre page and Pending fees are the seats-only items a coaching/tuition centre also shows.
+  assert.deepEqual([...alsoCoaching].sort(), ['/fee/pending', '/tenant/centre']);
   for (const orgType of NON_CENTRE) {
     const shown = hrefs(admin(orgType));
     for (const to of seatsOnly) {
-      // The centre page is the one seats-only item a coaching/tuition centre also shows.
-      if (orgType === 'coaching_tuition_center' && to === '/tenant/centre') continue;
+      if (orgType === 'coaching_tuition_center' && alsoCoaching.has(to)) continue;
       assert.ok(!shown.includes(to), `${orgType} must not show ${to}`);
     }
   }

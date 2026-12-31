@@ -173,9 +173,10 @@ function build(mode, orgType) {
     const admissionNo = z.string().trim().min(1).max(50);
     shape.admissionNo = hasAutoNumbers(orgType) ? admissionNo.optional() : admissionNo;
     shape.email = f(z.string().trim().toLowerCase().email());
-    // Study centers: one fee structure to assign to the new learner, and for a
-    // monthly/weekly structure the day billing starts (default today).
-    if (hasSeats(orgType)) {
+    // Study, coaching and tuition centers: one fee structure to assign to the new learner,
+    // and for a monthly/weekly structure the day billing starts (default today). A late
+    // joiner is billed from this day, so the first cycle is prorated (TICKET-013).
+    if (hasSeats(orgType) || hasCoachingOrg(orgType)) {
       shape.feeStructureId = f(objectId);
       shape.feeStructureStartDate = f(dayStringSchema);
     }

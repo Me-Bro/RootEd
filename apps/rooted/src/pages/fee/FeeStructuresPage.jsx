@@ -18,6 +18,8 @@ import { PageHeader } from '../../components/ui/PageHeader.jsx';
 import { useClassSections } from '../../hooks/useClassSections.js';
 import { formatCurrency } from '../../utils/intl.js';
 import { hasSeats } from '@rooted/shared/utils';
+import { cyclePrice, earliestStartDay, firstCycleCharge } from '../../utils/feePlan.js';
+import { localDayString } from '../../utils/studyCenter.js';
 import { useCentreProfile } from '../../hooks/useCentreProfile.js';
 import { useAuth } from '../../contexts/useAuth.js';
 
@@ -475,6 +477,133 @@ function AssignToSectionModal({ open, onOpenChange, structure }) {
   );
 }
 
+// Tuition profile (TICKET-013): start the plan for every active learner of a batch that has
+// none. A learner who already has a plan is skipped, so running it twice is harmless.
+function StartPlansModal({ open, onOpenChange, structure }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const { classes } = useClassSections();
+  const [classId, setClassId] = useState('');
+  const [startDay, setStartDay] = useState(localDayString());
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      api
+        .post(`/fee/structures/${structure._id}/start-plans`, { classId, startDate: startDay })
+        .then((r) => r.data),
+    onSuccess: (data) => {
+      setResult(data);
+      for (const key of ['fee-structure-summary', 'fee-assignments', 'fee-defaulters']) {
+        queryClient.invalidateQueries({ queryKey: [key] });
+      }
+    },
+    onError: (err) => setError(err.response?.data?.error || t('fee.structures.startPlansFailed')),
+  });
+
+  function handleClose() {
+    onOpenChange(false);
+    setResult(null);
+    setClassId('');
+    setStartDay(localDayString());
+    setError('');
+  }
+
+  const firstCycle = structure
+    ? firstCycleCharge({
+        cycle: structure.cycle,
+        price: cyclePrice(structure),
+        startDay,
+      })
+    : null;
+
+  return (
+    <Dialog open={open} onOpenChange={handleClose}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t('fee.structures.startPlansTitle')}</DialogTitle>
+        </DialogHeader>
+        {result ? (
+          <div className="flex flex-col gap-1 text-sm text-muted-foreground" role="status">
+            <p data-testid="start-plans-result">
+              {t('fee.structures.startPlansDone', {
+                created: result.created,
+                skipped: result.skipped,
+              })}
+            </p>
+            {result.failed.length > 0 && (
+              <p className="text-destructive">
+                {t('fee.structures.startPlansFailedCount', { count: result.failed.length })}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-muted-foreground">
+              {t('fee.structures.structureLabel')}{' '}
+              <strong className="text-foreground">{structure?.name}</strong>
+            </p>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="start-plans-batch" className="text-sm font-medium">
+                {t('fee.structures.startPlansBatch')}
+              </label>
+              <select
+                id="start-plans-batch"
+                value={classId}
+                onChange={(e) => setClassId(e.target.value)}
+                className={selectCls}
+              >
+                <option value="">{t('fee.structures.startPlansChooseBatch')}</option>
+                {classes.map((c) => (
+                  <option key={c._id} value={c._id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Input
+              id="start-plans-day"
+              type="date"
+              label={t('studyCenter.plan.billing.startDate')}
+              value={startDay}
+              min={earliestStartDay()}
+              onChange={(e) => setStartDay(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">{t('fee.structures.startPlansHint')}</p>
+            {firstCycle && (
+              <p className="text-xs font-medium" data-testid="first-cycle-note">
+                {t('academic.students.firstCycleNote', {
+                  charge: formatCurrency(firstCycle.charge),
+                  days: firstCycle.activeDays,
+                  total: firstCycle.daysInCycle,
+                  price: formatCurrency(cyclePrice(structure)),
+                })}
+              </p>
+            )}
+            {error && <p className="text-sm text-destructive">{error}</p>}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={handleClose}>
+            {result ? t('common.close') : t('common.cancel')}
+          </Button>
+          {!result && (
+            <Button
+              onClick={() => mutation.mutate()}
+              disabled={!classId || !startDay || mutation.isPending}
+            >
+              {mutation.isPending
+                ? t('fee.structures.startingPlans')
+                : t('fee.structures.startPlans')}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // Renders the collection-rate bar inline on every structure card (Mock 2, approved) —
 // the summary query itself now runs at the page level via useQueries (see §3 "State &
 // logic" in docs/mobile-ui/16-fee-structures-approved.html) so every visible card's
@@ -517,6 +646,7 @@ export default function FeeStructuresPage() {
   const [search, setSearch] = useState('');
   const [showNew, setShowNew] = useState(false);
   const [assignFor, setAssignFor] = useState(null);
+  const [startPlansFor, setStartPlansFor] = useState(null);
   const [editFor, setEditFor] = useState(null);
   const [deactivateFor, setDeactivateFor] = useState(null);
 
@@ -526,6 +656,9 @@ export default function FeeStructuresPage() {
   });
 
   const { classes } = useClassSections();
+  // Starting plans for a whole batch is the tuition profile's (the server gates it the same way).
+  const { has } = useCentreProfile();
+  const tuitionProfile = has('cycleBilling');
 
   const { data: discounts = [] } = useQuery({
     queryKey: ['fee-discounts'],
@@ -674,6 +807,19 @@ export default function FeeStructuresPage() {
                     {t('fee.structures.assignToSectionTitle')}
                   </Button>
                 )}
+                {s.cycle &&
+                  s.isActive !== false &&
+                  tuitionProfile &&
+                  (user?.permissions ?? []).includes('fees:write') && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-testid="start-plans-open"
+                      onClick={() => setStartPlansFor(s)}
+                    >
+                      {t('fee.structures.startPlans')}
+                    </Button>
+                  )}
                 <Button size="sm" variant="outline" onClick={() => setEditFor(s)}>
                   {t('common.edit')}
                 </Button>
@@ -696,6 +842,11 @@ export default function FeeStructuresPage() {
         open={Boolean(assignFor)}
         onOpenChange={(v) => !v && setAssignFor(null)}
         structure={assignFor}
+      />
+      <StartPlansModal
+        open={Boolean(startPlansFor)}
+        onOpenChange={(v) => !v && setStartPlansFor(null)}
+        structure={startPlansFor}
       />
       {editFor && (
         <EditStructureModal

@@ -3050,10 +3050,77 @@ async function run() {
         },
         { upsert: true, new: true, ...BYPASS_SC }
       ).lean();
+      // TICKET-013: two learners whose plan began on the 1st of last month, so last month's
+      // cycle is always closed whenever the seed is run. One has paid nothing (a defaulter:
+      // 1,200 overdue); the other has paid both cycles ahead (no defaulter).
+      const [seedY, seedM] = seedToday.split('-').map(Number);
+      const firstOfLastMonth = new Date(Date.UTC(seedY, seedM - 2, 1));
+      const planLearner = async (admissionNo, firstName, paid) => {
+        const learner = await Student.findOneAndUpdate(
+          { tenantId: centreId, admissionNo },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              admissionNo,
+              firstName,
+              lastName: 'Dues',
+              status: 'active',
+            },
+          },
+          { upsert: true, new: true, ...BYPASS_SC }
+        ).lean();
+        const assignment = await FeeAssignment.findOneAndUpdate(
+          { tenantId: centreId, studentId: learner._id, billing: { $exists: true } },
+          {
+            $setOnInsert: {
+              tenantId: centreId,
+              studentId: learner._id,
+              feeStructureId: monthly._id,
+              academicYearId: centreYear._id,
+              totalAmount: 1200,
+              billing: {
+                segments: [
+                  {
+                    feeStructureId: monthly._id,
+                    cycle: 'monthly',
+                    amount: 1200,
+                    from: firstOfLastMonth,
+                  },
+                ],
+                pauses: [],
+              },
+            },
+          },
+          { upsert: true, new: true, ...BYPASS_SC }
+        ).lean();
+        if (paid) {
+          await FeePayment.findOneAndUpdate(
+            { tenantId: centreId, receiptNumber: `RCP-${admissionNo}` },
+            {
+              $setOnInsert: {
+                tenantId: centreId,
+                assignmentId: assignment._id,
+                studentId: learner._id,
+                amount: paid,
+                paymentMethod: 'cash',
+                receiptNumber: `RCP-${admissionNo}`,
+                paymentDate: seedDay(-1),
+                collectedBy: users.tuitionOwner._id,
+              },
+            },
+            { upsert: true, ...BYPASS_SC }
+          );
+        }
+        return { _id: String(learner._id), assignmentId: String(assignment._id) };
+      };
+      const overduePlan = await planLearner('TUITION-DUES-1', 'Owes', 0);
+      const paidAheadPlan = await planLearner('TUITION-DUES-2', 'Prepaid', 2400);
       centreFees = {
         monthlyStructure: { _id: String(monthly._id) },
         planStudent: { _id: String(planStudent._id) },
         planAssignment: { _id: String(plan._id) },
+        overduePlan,
+        paidAheadPlan,
       };
     }
 

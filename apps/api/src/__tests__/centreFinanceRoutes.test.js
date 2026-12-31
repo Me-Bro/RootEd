@@ -402,10 +402,12 @@ describe('GET /fee/reports/pending', () => {
     ]);
   });
 
-  test('front desk may read it (they collect); a teacher and a tuition centre may not', async () => {
+  // TICKET-013: coaching and tuition centers read it too (the org boundary suite covers
+  // school and college); the owner finance reports stay study-center only.
+  test('front desk may read it (they collect), a teacher may not, a tuition centre may', async () => {
     expect((await get('/fee/reports/pending', 'desk')).status).toBe(200);
     expect((await get('/fee/reports/pending', 'teacher')).status).toBe(403);
-    expect((await get('/fee/reports/pending', 'tuitionOwner', 'tuition')).status).toBe(403);
+    expect((await get('/fee/reports/pending', 'tuitionOwner', 'tuition')).status).toBe(200);
   });
 
   test('another centre sees none of these learners (T1)', async () => {
