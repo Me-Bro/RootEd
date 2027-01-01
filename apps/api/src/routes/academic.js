@@ -85,7 +85,7 @@ import { StaffMember } from '../models/StaffMember.js';
 import { Timetable } from '../models/Timetable.js';
 import { Assignment } from '../models/Assignment.js';
 import { SubjectTeacher } from '../models/SubjectTeacher.js';
-import { assertRefs } from '../services/training.service.js';
+import { assertAllRefs, assertRefs } from '../services/training.service.js';
 import { assertTeacher, ensureAssignments } from '../services/subjectTeacher.service.js';
 import { logger } from '../utils/logger.js';
 import { encryptField, decryptField } from '../utils/fieldEncryption.js';
@@ -222,9 +222,12 @@ router.get('/terms', requirePermission('students:read'), async (req, res, next) 
 
 router.patch('/terms/:id', requirePermission('tenant:admin'), async (req, res, next) => {
   try {
+    // Named fields only: the whole body would let a caller write tenantId.
+    const { name, startDate, endDate, academicYearId } = req.body;
+    await assertRefs(req.tenant._id, { academicYearId });
     const term = await Term.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenant._id },
-      { $set: req.body },
+      { $set: { name, startDate, endDate, academicYearId } },
       { new: true }
     );
     if (!term) return res.status(404).json({ error: 'Not found' });
@@ -365,6 +368,7 @@ router.post(
         startTime: req.body.startTime,
         endTime: req.body.endTime,
       });
+      if (classId) await assertRefs(req.tenant._id, { classId });
       const section = await Section.create({
         tenantId: req.tenant._id,
         classId,
@@ -392,7 +396,12 @@ router.get('/sections', requirePermission('students:read'), async (req, res, nex
 
 router.patch('/sections/:id', requirePermission('tenant:admin'), async (req, res, next) => {
   try {
-    const body = { ...req.body };
+    // Only these may change: the whole body would let a caller write tenantId or classId.
+    const body = Object.fromEntries(
+      ['name', 'classTeacherId', 'startTime', 'endTime']
+        .filter((k) => k in req.body)
+        .map((k) => [k, req.body[k]])
+    );
     if (
       hasCoachingOrg(req.tenant.orgType) &&
       ['name', 'startTime', 'endTime'].some((k) => k in body)
@@ -1824,6 +1833,10 @@ router.post(
       const tenantId = req.tenant._id;
       const markedBy = req.user.sub;
       const normalizedSubjectId = subjectId ?? null;
+      await assertAllRefs(tenantId, [
+        { sectionId, subjectId },
+        ...records.map((r) => ({ studentId: r.entityId })),
+      ]);
 
       const ops = records.map(({ entityId, status, note }) => ({
         updateOne: {
@@ -1970,7 +1983,25 @@ function lockKey({ sectionId, subjectId, termId, assessmentType }) {
 // and the CSV import route so the lock-check/letterGrade-recompute logic
 // isn't duplicated between them.
 async function buildGradeUpsertOps(tenantId, gradedBy, rows) {
-  const scopes = [...new Map(rows.map((r) => [lockKey(r), r])).values()];
+  await assertAllRefs(tenantId, rows);
+
+  // A mark is stored once per student, subject, term and type, whatever section it is sent
+  // under. So the lock that counts is also the one on the section it is already stored in:
+  // without this, naming another section would overwrite a published mark.
+  const stored = await Grade.find(
+    {
+      tenantId,
+      studentId: { $in: [...new Set(rows.map((r) => r.studentId))] },
+      subjectId: { $in: [...new Set(rows.map((r) => r.subjectId))] },
+      termId: { $in: [...new Set(rows.map((r) => r.termId))] },
+    },
+    'studentId sectionId subjectId termId assessmentType'
+  ).lean();
+  const markKey = (g) => `${g.studentId}:${g.subjectId}:${g.termId}:${g.assessmentType}`;
+  const sent = new Set(rows.map(markKey));
+  const touched = [...rows, ...stored.filter((g) => sent.has(markKey(g)))];
+
+  const scopes = [...new Map(touched.map((r) => [lockKey(r), r])).values()];
   const locks = await GradeLock.find({
     tenantId,
     $or: scopes.map(({ sectionId, subjectId, termId, assessmentType }) => ({
@@ -1982,7 +2013,7 @@ async function buildGradeUpsertOps(tenantId, gradedBy, rows) {
   }).lean();
   const lockedKeys = new Set(locks.map(lockKey));
 
-  const lockedRows = rows.filter((r) => lockedKeys.has(lockKey(r)));
+  const lockedRows = touched.filter((r) => lockedKeys.has(lockKey(r)));
   if (lockedRows.length > 0) {
     return {
       error: 'Grades are locked for one or more selected scopes',
@@ -2229,6 +2260,7 @@ router.post(
     try {
       const { sectionId, subjectId, termId, assessmentType } = req.body;
       const tenantId = req.tenant._id;
+      await assertRefs(tenantId, { sectionId, subjectId, termId });
 
       const lock = await GradeLock.findOneAndUpdate(
         { tenantId, sectionId, subjectId, termId, assessmentType },

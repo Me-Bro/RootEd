@@ -33,6 +33,9 @@ const { Tenant } = await import('../models/Tenant.js');
 const { Role, DEFAULT_ROLE_TEMPLATES } = await import('../models/Role.js');
 const { User } = await import('../models/User.js');
 const { AttendanceRecord } = await import('../models/AttendanceRecord.js');
+const { Class } = await import('../models/Class.js');
+const { Section } = await import('../models/Section.js');
+const { Student } = await import('../models/Student.js');
 const { TenantMembership } = await import('../models/TenantMembership.js');
 const { default: academicRouter } = await import('../routes/academic.js');
 const { signAccessToken, hashPassword } = await import('../services/auth.service.js');
@@ -42,6 +45,7 @@ let mongod;
 let app;
 const tenants = {};
 const tokens = {};
+const rolls = {};
 let n = 0;
 
 async function makeTenant(subdomain, orgType) {
@@ -94,6 +98,8 @@ beforeAll(async () => {
   tokens.schoolTeacher = await makeMember(school.tenant, school.roles.teacher, 'steacher');
   tokens.tuitionTeacher = await makeMember(tuition.tenant, tuition.roles.teacher, 'ttutor');
 
+  for (const key of Object.keys(tenants)) rolls[key] = await makeRollCall(tenants[key]._id);
+
   app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -109,18 +115,30 @@ afterAll(async () => {
   await mongod.stop();
 });
 
-const rollCall = () => ({
-  date: '2026-05-11',
-  sectionId: new mongoose.Types.ObjectId().toString(),
-  records: [{ entityId: new mongoose.Types.ObjectId().toString(), status: 'present' }],
-});
+// A roll-call must name this tenant's own section and learner.
+async function makeRollCall(tenantId) {
+  const cls = await Class.create({ tenantId, name: 'Batch' });
+  const section = await Section.create({ tenantId, classId: cls._id, name: 'Batch' });
+  const student = await Student.create({
+    tenantId,
+    admissionNo: 'R-1',
+    firstName: 'Asha',
+    lastName: 'Rana',
+    sectionId: section._id,
+  });
+  return {
+    date: '2026-05-11',
+    sectionId: String(section._id),
+    records: [{ entityId: String(student._id), status: 'present' }],
+  };
+}
 
 const mark = (tenant, who) =>
   request(app)
     .post('/academic/attendance')
     .set('x-tenant', tenant)
     .set('Authorization', `Bearer ${tokens[who]}`)
-    .send(rollCall());
+    .send(rolls[tenant]);
 
 describe('POST /academic/attendance', () => {
   test('is refused at a study center, for the owner and the front desk alike, and writes nothing', async () => {

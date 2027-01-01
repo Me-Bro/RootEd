@@ -1,3 +1,6 @@
+import mongoose from 'mongoose';
+import { AcademicYear } from '../models/AcademicYear.js';
+import { Class } from '../models/Class.js';
 import { Section } from '../models/Section.js';
 import { Subject } from '../models/Subject.js';
 import { Term } from '../models/Term.js';
@@ -10,15 +13,37 @@ import { AppError } from '../middleware/errorHandler.js';
  * the validity of an id someone typed in. Without this, a trainer could attach
  * work to another college's section.
  */
-export async function assertRefs(tenantId, { sectionId, subjectId, termId }) {
-  const checks = [];
-  if (sectionId) checks.push([Section, sectionId, 'Section']);
-  if (subjectId) checks.push([Subject, subjectId, 'Subject']);
-  if (termId) checks.push([Term, termId, 'Term']);
+const REF_MODELS = {
+  classId: [Class, 'Class'],
+  sectionId: [Section, 'Section'],
+  subjectId: [Subject, 'Subject'],
+  termId: [Term, 'Term'],
+  academicYearId: [AcademicYear, 'Academic year'],
+  studentId: [Student, 'Student'],
+};
 
-  const found = await Promise.all(checks.map(([Model, id]) => Model.exists({ _id: id, tenantId })));
-  const missing = checks.find((_, i) => !found[i]);
-  if (missing) throw new AppError(`${missing[2]} not found`, 404);
+export const assertRefs = (tenantId, refs) => assertAllRefs(tenantId, [refs]);
+
+/** The same check over many rows: one count per kind of id, however many rows there are. */
+export async function assertAllRefs(tenantId, rows) {
+  await Promise.all(
+    Object.entries(REF_MODELS).map(async ([key, [Model, label]]) => {
+      const ids = [
+        ...new Set(
+          rows
+            .map((r) => r[key])
+            .filter(Boolean)
+            .map(String)
+        ),
+      ];
+      if (!ids.length) return;
+      // Reachable from routes whose body has no schema, where a bad id would be a CastError.
+      const known = ids.every((id) => mongoose.isValidObjectId(id))
+        ? await Model.countDocuments({ tenantId, _id: { $in: ids } })
+        : 0;
+      if (known !== ids.length) throw new AppError(`${label} not found`, 404);
+    })
+  );
 }
 
 /**
