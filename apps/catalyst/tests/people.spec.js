@@ -49,7 +49,7 @@ test.describe('administrator manages student logins', () => {
     await page.goto('/people/students');
     await page.getByRole('button', { name: 'Give login to Student10 Test' }).click();
     await page.getByLabel('Email for Student10 Test').fill('student@testschool.local');
-    await page.getByRole('button', { name: 'Send link', exact: true }).click();
+    await page.getByRole('button', { name: 'Create login', exact: true }).click();
     await expect(page.getByText(/already linked to another student/)).toBeVisible();
     await expect(state(row(page, '2025-TEST-010'))).toHaveText('No login');
   });
@@ -61,7 +61,7 @@ test.describe('administrator manages student logins', () => {
     await form.getByLabel('Admission no.').fill('E2E-001');
     await form.getByLabel('First name').fill('Eva');
     await form.getByLabel('Last name').fill('Rao');
-    await form.getByLabel('Email (optional, gives a login)').fill('eva.e2e@testschool.local');
+    await form.getByLabel(/^Email \(optional/).fill('eva.e2e@testschool.local');
     await form.getByRole('button', { name: 'Add student' }).click();
 
     await expect(state(row(page, 'E2E-001'))).toHaveText('Waiting for password');

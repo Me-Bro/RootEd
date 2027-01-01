@@ -44,7 +44,10 @@ test.describe('trainer scores assignments', () => {
     await page.getByLabel(`Status for ${name}`).selectOption('reviewed');
     await page.getByLabel(`Score for ${name}`).fill('99');
     await page.getByRole('button', { name: `Save result for ${name}` }).click();
-    await expect(page.getByRole('alert')).toContainText(/exceeds/i);
+    // The row's own message: the same text also shows as a toast.
+    await expect(page.getByTestId('score-row-2025-TEST-004').getByRole('alert')).toContainText(
+      /exceeds/i
+    );
 
     await page.getByLabel(`Score for ${name}`).fill('7');
     await page.getByLabel(`Feedback for ${name}`).fill('Good structure');
