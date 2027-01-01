@@ -77,6 +77,7 @@ test.describe('accessibility', () => {
     for (const [path, ready] of [
       ['/assignments', 'Seed: Git basics'],
       ['/attendance', 'Student1 Test'],
+      ['/marks', 'Student1 Test'],
       ['/setup', 'Grade 5'],
       ['/roadmap', 'Seed: HTML basics'],
       ['/completion', 'Student1 Test'],

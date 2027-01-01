@@ -17,6 +17,7 @@ const STAFF_LINKS = [
   { to: '/dashboard', key: 'dashboard', permission: 'training:read' },
   { to: '/attendance', key: 'attendance', permission: 'attendance:read' },
   { to: '/assignments', key: 'assignments', permission: 'training:read' },
+  { to: '/marks', key: 'marks', permission: 'grades:read' },
   { to: '/roadmap', key: 'roadmap', permission: 'training:read' },
   { to: '/projects', key: 'projects', permission: 'training:read' },
   { to: '/placement', key: 'placement', permission: 'training:read' },

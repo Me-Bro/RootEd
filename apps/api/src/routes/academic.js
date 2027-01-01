@@ -2247,6 +2247,37 @@ router.post(
   }
 );
 
+// Takes back a mark entered by mistake. The lock that counts is the one on the section the
+// mark is stored in, not one the caller names.
+router.delete('/grades/:id', requirePermission('grades:write'), async (req, res, next) => {
+  try {
+    const tenantId = req.tenant._id;
+    const { id } = req.params;
+    const grade = mongoose.isValidObjectId(id)
+      ? await Grade.findOne({ _id: id, tenantId }).lean()
+      : null;
+    if (!grade) return res.status(404).json({ error: 'Not found' });
+
+    const { sectionId, subjectId, termId, assessmentType } = grade;
+    if (await GradeLock.exists({ tenantId, sectionId, subjectId, termId, assessmentType })) {
+      return res.status(409).json({ error: 'This mark is published. Unpublish it first.' });
+    }
+    await Grade.deleteOne({ _id: id, tenantId });
+
+    await auditLog({
+      actorId: req.user.sub,
+      tenantId: tenantId.toString(),
+      action: 'grades.delete',
+      target: { model: 'Grade', id: grade._id },
+      before: grade,
+      ip: req.ip,
+    });
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/grades/lock', requirePermission('grades:read'), async (req, res, next) => {
   try {
     const { sectionId, subjectId, termId, assessmentType } = gradeLockSchema.parse(req.query);

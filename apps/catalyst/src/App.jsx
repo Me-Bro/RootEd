@@ -37,6 +37,7 @@ const PeopleStudentsPage = lazy(() => import('@/pages/PeopleStudentsPage.jsx'));
 const PeopleTeamPage = lazy(() => import('@/pages/PeopleTeamPage.jsx'));
 const SetupPage = lazy(() => import('@/pages/SetupPage.jsx'));
 const TeachingPage = lazy(() => import('@/pages/TeachingPage.jsx'));
+const MarksPage = lazy(() => import('@/pages/MarksPage.jsx'));
 const AttendancePage = lazy(() => import('@/pages/AttendancePage.jsx'));
 
 // Pages for anyone who can read the college's training data (trainer, TPO, admin).
@@ -146,6 +147,14 @@ const router = createBrowserRouter(
             }
           />
         ))}
+        <Route
+          path="/marks"
+          element={
+            <RequireAccess permission="grades:read">
+              <MarksPage />
+            </RequireAccess>
+          }
+        />
         <Route
           path="/attendance"
           element={
