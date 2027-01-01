@@ -39,6 +39,7 @@ import {
   getBatchRoster,
   getBatchEnrollments,
 } from '../services/training.service.js';
+import { isLate } from '../utils/assignmentDue.js';
 import { buildSubmissionUpdate } from '../utils/trainingSubmission.js';
 import { getBatchMetrics } from '../services/trainingMetrics.service.js';
 import { buildReportContent, renderReportPdf } from '../services/trainingReport.service.js';
@@ -223,10 +224,10 @@ router.get(
       const byStudent = new Map(submissions.map((s) => [String(s.studentId), s]));
 
       res.json(
-        roster.map((student) => ({
-          student,
-          submission: byStudent.get(String(student._id)) ?? null,
-        }))
+        roster.map((student) => {
+          const submission = byStudent.get(String(student._id)) ?? null;
+          return { student, submission, late: isLate(assignment, submission, req.tenant.timezone) };
+        })
       );
     } catch (err) {
       next(err);
@@ -259,11 +260,15 @@ router.put(
         actorId: req.user.sub,
       });
 
+      // Only onto the hand-in the trainer was looking at. If the student has changed it since,
+      // nothing matches and the insert meets the unique index.
       const submission = await Submission.findOneAndUpdate(
-        { tenantId, assignmentId: id, studentId },
+        { tenantId, assignmentId: id, studentId, handedInAt: req.body.handedInAt ?? null },
         { $set: update },
         { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
-      );
+      ).catch((err) => {
+        throw conflictAs409(err, 'The student has changed this work. Reload to see the latest.');
+      });
 
       await audit(
         req,

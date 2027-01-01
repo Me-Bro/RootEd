@@ -37,6 +37,7 @@ import {
   myRoadmapQuerySchema,
   roadmapProgressUpdateSchema,
   scanVisitSchema,
+  handInSchema,
 } from '@rooted/shared/schemas';
 import { scanToggle } from '../services/visit.service.js';
 import { auditLog } from '../services/audit.service.js';
@@ -47,6 +48,7 @@ import {
   summariseMyRoadmaps,
   getLeaderboard,
 } from '../services/roadmap.service.js';
+import { handInWork } from '../services/training.service.js';
 import { getStudentProgress } from '../services/trainingProgress.service.js';
 
 /**
@@ -229,6 +231,37 @@ router.get(
           termId,
         })
       );
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// A student hands in, or changes, their own work. Closed once it has been reviewed.
+router.put(
+  '/assignments/:id/submission',
+  requireModuleEnabled('training'),
+  requirePermission('self:training:write'),
+  validate(handInSchema),
+  async (req, res, next) => {
+    try {
+      const { before, after } = await handInWork(req.tenant._id, {
+        studentId: studentIdOf(req),
+        sectionId: req.subjects?.sectionId ?? null,
+        assignmentId: req.params.id,
+        ...req.body,
+      });
+      await auditLog({
+        actorId: req.user.sub,
+        tenantId: req.tenant._id.toString(),
+        action: 'me.submission.hand-in',
+        target: { model: 'Submission', id: after._id },
+        before: before ?? undefined,
+        after,
+        ip: req.ip,
+      });
+      const { status, linkUrl = null, text = null, handedInAt } = after;
+      res.json({ status, linkUrl, text, handedInAt });
     } catch (err) {
       next(err);
     }

@@ -23,3 +23,10 @@ export const matchesQuery = (query, ...fields) =>
 
 /** Today on this device's calendar, as YYYY-MM-DD (toISOString would give the UTC day). */
 export const localToday = () => new Date().toLocaleDateString('en-CA');
+
+/** A moment, with its time, on the reader's own clock. */
+export const fmtDateTime = (iso, language) =>
+  new Date(iso).toLocaleString(language === 'hi' ? 'hi-IN' : 'en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });

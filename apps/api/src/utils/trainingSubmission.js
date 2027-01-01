@@ -8,6 +8,7 @@ import { AppError } from '../middleware/errorHandler.js';
  *
  * - Only a `reviewed` record carries a score, reviewer and review time; moving
  *   back to `submitted` or `pending` clears them so a stale score never shows.
+ * - What the student handed in is never touched here, so reopening keeps it.
  * - `submittedAt` is stamped once and kept across edits; a record that goes
  *   straight to `reviewed` is treated as submitted at that moment.
  */
@@ -23,7 +24,8 @@ export function buildSubmissionUpdate({ assignment, existing, input, actorId, no
     status,
     score: reviewed ? score : null,
     feedback: feedback !== undefined ? feedback : (existing?.feedback ?? null),
-    submittedAt: status === 'pending' ? null : (existing?.submittedAt ?? now),
+    submittedAt:
+      status === 'pending' ? null : (existing?.submittedAt ?? existing?.handedInAt ?? now),
     reviewedAt: reviewed ? now : null,
     reviewedBy: reviewed ? actorId : null,
   };

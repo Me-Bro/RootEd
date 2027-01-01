@@ -1,9 +1,13 @@
 import { z } from 'zod';
 import { PLACEMENT_STAGES, COMPLETION_STATUSES } from '../constants/index.js';
+import { unescapeText } from '../utils/index.js';
+import { httpUrl } from './roadmap.schema.js';
 
 const objectId = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid id');
 const dateString = z.coerce.date();
 const title = z.string().trim().min(1).max(200);
+// sanitizeBody escapes what it keeps; undo that once, so a brief reads as it was typed.
+const description = z.string().trim().max(2000).transform(unescapeText);
 const hasKeys = (value) => Object.keys(value).length > 0;
 
 export const trainingListQuerySchema = z.object({
@@ -19,7 +23,7 @@ export const createAssignmentSchema = z.object({
   subjectId: objectId,
   termId: objectId,
   title,
-  description: z.string().trim().max(2000).optional(),
+  description: description.optional(),
   dueDate: dateString,
   maxScore: z.number().positive().max(1000).default(10),
 });
@@ -29,7 +33,7 @@ export const createAssignmentSchema = z.object({
 export const updateAssignmentSchema = z
   .object({
     title: title.optional(),
-    description: z.string().trim().max(2000).optional(),
+    description: description.optional(),
     dueDate: dateString.optional(),
     maxScore: z.number().positive().max(1000).optional(),
   })
@@ -41,11 +45,23 @@ export const upsertSubmissionSchema = z
     status: z.enum(['pending', 'submitted', 'reviewed']),
     score: z.number().min(0).max(1000).optional(),
     feedback: z.string().trim().max(2000).optional(),
+    // The hand-in the trainer has on screen; refused when the student has changed it since.
+    handedInAt: dateString.nullable().optional(),
   })
   .refine((v) => v.status !== 'reviewed' || v.score !== undefined, {
     message: 'A reviewed submission needs a score',
     path: ['score'],
   });
+
+// A student's own hand-in. Strict: who they are comes from the session, never the body. `text`
+// reaches this schema exactly as typed (see RAW_TEXT in the API's sanitize.js).
+export const handInSchema = z
+  .object({
+    linkUrl: httpUrl.optional(),
+    text: z.string().trim().min(1).max(5000).optional(),
+  })
+  .strict()
+  .refine((v) => v.linkUrl || v.text, 'Add a link or some text');
 
 // ── Projects ────────────────────────────────────────────────────────────────
 

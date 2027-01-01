@@ -6,6 +6,8 @@ import { Subject } from '../models/Subject.js';
 import { Term } from '../models/Term.js';
 import { Student } from '../models/Student.js';
 import { Enrollment } from '../models/Enrollment.js';
+import { Assignment } from '../models/Assignment.js';
+import { Submission } from '../models/Submission.js';
 import { AppError } from '../middleware/errorHandler.js';
 
 /**
@@ -89,4 +91,53 @@ export async function assertOnRoster(tenantId, sectionId, studentIds) {
     throw new AppError('Student is not on this batch', 404);
   }
   return roster;
+}
+
+/**
+ * A student hands in, or changes, their own work. Returns the row before and after.
+ *
+ * Reviewed work is closed. That is part of the filter, so a review landing at the same moment
+ * wins: no row matches, the insert meets the unique index, and the student is told.
+ */
+export async function handInWork(tenantId, { studentId, sectionId, assignmentId, linkUrl, text }) {
+  const assignment =
+    sectionId && mongoose.isValidObjectId(assignmentId)
+      ? await Assignment.exists({ _id: assignmentId, tenantId, sectionId })
+      : null;
+  if (!assignment) throw new AppError('Not found', 404);
+  if (await Enrollment.exists({ tenantId, studentId, sectionId, status: 'dropped' })) {
+    throw new AppError('You are no longer on this batch', 403);
+  }
+
+  const now = new Date();
+  const content = { linkUrl, text };
+  const given = Object.fromEntries(Object.entries(content).filter(([, v]) => v));
+  const cleared = Object.fromEntries(
+    Object.keys(content)
+      .filter((k) => !given[k])
+      .map((k) => [k, 1])
+  );
+  const key = { tenantId, assignmentId, studentId };
+  const save = () =>
+    Submission.findOneAndUpdate(
+      { ...key, status: { $ne: 'reviewed' } },
+      {
+        $set: { ...given, status: 'submitted', submittedAt: now, handedInAt: now },
+        ...(Object.keys(cleared).length ? { $unset: cleared } : {}),
+      },
+      { upsert: true, new: false, runValidators: true, setDefaultsOnInsert: true }
+    ).lean();
+
+  let before;
+  try {
+    before = await save();
+  } catch (err) {
+    if (err?.code !== 11000) throw err;
+    // Either reviewed, or two first hand-ins at once: the second simply becomes a change.
+    if (await Submission.exists({ ...key, status: 'reviewed' })) {
+      throw new AppError('This work has been reviewed and can no longer be changed', 409);
+    }
+    before = await save();
+  }
+  return { before, after: await Submission.findOne(key).lean() };
 }

@@ -5,3 +5,8 @@ import { dayStringInTz, utcDayString } from './dayKey.js';
 // the college's own timezone. Pure: the caller supplies the instant.
 export const isPastDue = (dueDate, instant, timezone) =>
   dayStringInTz(instant, timezone) > utcDayString(dueDate);
+
+// Only the student's own hand-in can be late: a result a trainer typed in later says nothing
+// about when the work was done.
+export const isLate = (assignment, submission, timezone) =>
+  Boolean(submission?.handedInAt) && isPastDue(assignment.dueDate, submission.handedInAt, timezone);

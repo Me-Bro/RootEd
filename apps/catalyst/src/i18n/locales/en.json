@@ -188,7 +188,14 @@
       "feedback": "Feedback",
       "feedbackFor": "Feedback for {{name}}",
       "saveFor": "Save result for {{name}}",
-      "saved": "Saved"
+      "saved": "Saved",
+      "descriptionLabel": "What to do (optional)",
+      "awaitingOnly": "Awaiting review only",
+      "noneAwaiting": "Nothing is awaiting review",
+      "handedInAt": "Handed in {{when}}",
+      "late": "Late",
+      "changed": "The student changed this work after you opened it, so nothing was saved.",
+      "reload": "Load the latest version"
     },
     "projects": {
       "title": "Projects",
@@ -322,7 +329,20 @@
     "milestoneOpen": "To do",
     "placementTitle": "Placement",
     "noPlacements": "No applications yet.",
-    "placementDisclaimer": "Placement assistance is provided within the agreed scope. Employment is not guaranteed."
+    "placementDisclaimer": "Placement assistance is provided within the agreed scope. Employment is not guaranteed.",
+    "handIn": {
+      "start": "Hand in",
+      "startFor": "Hand in {{title}}",
+      "change": "Change",
+      "changeFor": "Change your work for {{title}}",
+      "formFor": "Your work for {{title}}",
+      "link": "Link to your work",
+      "linkHint": "A link starting with http:// or https://",
+      "text": "Your answer",
+      "hint": "Add a link, an answer, or both. You can change it until your trainer has reviewed it.",
+      "submit": "Hand in work",
+      "reopened": "Your trainer reopened this. Change it and hand it in again."
+    }
   },
   "outcomes": {
     "title": "Outcomes",

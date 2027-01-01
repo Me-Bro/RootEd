@@ -118,6 +118,7 @@ function computeReadiness(components, weights) {
  * One student's assignment score, over the work that can be judged today:
  *   reviewed                     counts, with its score (even before the due date)
  *   handed in, awaiting review   left out: the trainer has not judged it yet
+ *   reopened by the trainer       left out until it is reviewed again
  *   nothing handed in, not due   left out
  *   nothing handed in, overdue   counts as 0
  * Nothing to judge yet is null, never 0.
@@ -130,7 +131,11 @@ function assignmentsPercent(assignments, submissionByAssignment, { now, timezone
     if (s?.status === 'reviewed' && s.score !== null && s.score !== undefined) {
       earned += s.score;
       offered += a.maxScore;
-    } else if ((s?.status ?? 'pending') === 'pending' && isPastDue(a.dueDate, now, timezone)) {
+    } else if (
+      (s?.status ?? 'pending') === 'pending' &&
+      !s?.handedInAt &&
+      isPastDue(a.dueDate, now, timezone)
+    ) {
       offered += a.maxScore;
     }
   }
