@@ -136,3 +136,20 @@ test('a published mark cannot be overwritten by sending another section', async 
   });
   expect((await saveMarks(other)).status).toBe(200);
 });
+
+test('batch names are trimmed and required, and a duplicate gets a clear message', async () => {
+  const add = (name) =>
+    call(A, 'post', '/academic/sections', 'tenant_admin', { classId: String(A.klass._id), name });
+  const made = await add('  Morning ');
+  expect(made.status).toBe(201);
+  expect(made.body.name).toBe('Morning');
+  const again = await add('Morning');
+  expect(again.status).toBe(409);
+  expect(again.body.error).toMatch(/name is already in use/);
+  const renamed = await call(A, 'patch', `/academic/sections/${A.section._id}`, 'tenant_admin', {
+    name: 'Morning',
+  });
+  expect(renamed.status).toBe(409);
+  expect((await add('   ')).status).toBe(400);
+  expect((await add('x'.repeat(101))).status).toBe(400);
+});

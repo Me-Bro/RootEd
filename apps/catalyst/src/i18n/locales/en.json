@@ -40,7 +40,8 @@
       "title": "This page hit a problem",
       "description": "Reload to try again. If it keeps happening, tell your trainer.",
       "reload": "Reload"
-    }
+    },
+    "unsaved": "You have changes that are not saved. Leave without saving?"
   },
   "auth": {
     "signIn": "Sign in",
@@ -100,7 +101,8 @@
     "students": "Students",
     "team": "Team",
     "setup": "Setup",
-    "teaching": "Teaching"
+    "teaching": "Teaching",
+    "attendance": "Attendance"
   },
   "noAccess": {
     "title": "Nothing to open yet",
@@ -783,7 +785,7 @@
   },
   "setup": {
     "title": "Setup",
-    "description": "Create the programme runs and modules your batches work with.",
+    "description": "Create the programme runs, modules and batches your college works with.",
     "name": "Name",
     "code": "Code",
     "startDate": "Starts",
@@ -824,7 +826,7 @@
       },
       "batches": {
         "title": "Create a batch",
-        "hint": "Add a class and a batch in the RootEd web app, under Classes & Sections."
+        "hint": "Add a programme and a batch inside it, under Setup."
       },
       "teaching": {
         "title": "Assign teachers to modules",
@@ -835,6 +837,36 @@
         "hint": "Add or import them under Students."
       },
       "open": "Open"
+    },
+    "batches": {
+      "title": "Programmes and batches",
+      "hint": "A programme is what you teach, such as \"Career Ready\". A batch is one group of students in it.",
+      "programmeName": "Programme name",
+      "addProgramme": "Add programme",
+      "batchNameIn": "Batch name in {{programme}}",
+      "addBatch": "Add batch",
+      "rename": "Rename",
+      "renameFor": "Rename {{name}}",
+      "newNameFor": "New name for {{name}}",
+      "none": "No programmes yet",
+      "noBatches": "No batches yet"
+    }
+  },
+  "attendance": {
+    "title": "Attendance",
+    "description": "Mark who came, one record per student per day.",
+    "date": "Date",
+    "notStarted": "This programme run has not started yet",
+    "unmarked": "{{count}} of {{total}} not marked",
+    "markAll": "Mark all present",
+    "save": "Save attendance",
+    "moduleWise": "Some attendance for this date was recorded module by module. It also counts in the percentage and is not changed here.",
+    "elsewhere": "Already marked in another batch for this date",
+    "status": {
+      "present": "Present",
+      "absent": "Absent",
+      "late": "Late",
+      "excused": "Excused"
     }
   }
 }

@@ -76,6 +76,8 @@ test.describe('accessibility', () => {
     test.use({ storageState: AUTH_STATES.tenant_admin });
     for (const [path, ready] of [
       ['/assignments', 'Seed: Git basics'],
+      ['/attendance', 'Student1 Test'],
+      ['/setup', 'Grade 5'],
       ['/roadmap', 'Seed: HTML basics'],
       ['/completion', 'Student1 Test'],
       ['/readiness', 'Student1 Test'],

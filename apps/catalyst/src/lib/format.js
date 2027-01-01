@@ -20,3 +20,6 @@ export const fullName = (student) =>
 /** Case-insensitive "does this row mention the search text" over any number of fields. */
 export const matchesQuery = (query, ...fields) =>
   fields.join(' ').toLowerCase().includes(query.trim().toLowerCase());
+
+/** Today on this device's calendar, as YYYY-MM-DD (toISOString would give the UTC day). */
+export const localToday = () => new Date().toLocaleDateString('en-CA');

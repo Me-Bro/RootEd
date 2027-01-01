@@ -6,6 +6,7 @@ import { parse } from 'csv-parse/sync';
 import { Queue } from 'bullmq';
 import { rateLimit } from 'express-rate-limit';
 import {
+  batchNameSchema,
   markAttendanceSchema,
   attendanceQuerySchema,
   attendanceReportQuerySchema,
@@ -56,6 +57,7 @@ import {
 } from '../middleware/requirePermission.js';
 import { rejectSeatsOrg } from '../middleware/requireSeatsOrg.js';
 import { rejectSectionWrite } from '../middleware/requireCoachingOrg.js';
+import { AppError } from '../middleware/errorHandler.js';
 import { validate } from '../middleware/validate.js';
 import { redis } from '../config/redis.js';
 import { withCache, invalidateCache } from '../utils/cache.js';
@@ -242,6 +244,11 @@ router.patch('/terms/:id', requirePermission('tenant:admin'), async (req, res, n
 // The coaching batch fields present in a request body (a key left out is untouched, a null
 // clears it); anything else in the body is not a batch field and is dropped.
 const BATCH_FIELD_KEYS = ['startDate', 'endDate', 'capacity', 'mode', 'target'];
+// Left to the error handler, a section clash names its index's first field: classId.
+const nameTaken = (err) =>
+  err?.code === 11000 && err.keyPattern?.name
+    ? new AppError('This name is already in use. Choose another.', 409)
+    : err;
 const pickBatchFields = (body) =>
   Object.fromEntries(BATCH_FIELD_KEYS.filter((k) => k in body).map((k) => [k, body[k]]));
 
@@ -263,10 +270,14 @@ router.post('/classes', requirePermission('tenant:admin'), async (req, res, next
       const { cls, section } = await createBatch(req.tenant._id, { name, ...attributes });
       return res.status(201).json({ ...cls.toObject(), section });
     }
-    const cls = await Class.create({ tenantId: req.tenant._id, name, gradeLevel });
+    const cls = await Class.create({
+      tenantId: req.tenant._id,
+      name: batchNameSchema.parse(name),
+      gradeLevel,
+    });
     res.status(201).json(cls);
   } catch (err) {
-    next(err);
+    next(nameTaken(err));
   }
 });
 
@@ -340,13 +351,13 @@ router.patch('/classes/:id', requirePermission('tenant:admin'), async (req, res,
     }
     const cls = await Class.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenant._id },
-      { $set: { name, gradeLevel } },
+      { $set: { name: batchNameSchema.optional().parse(name), gradeLevel } },
       { new: true }
     );
     if (!cls) return res.status(404).json({ error: 'Not found' });
     res.json(cls);
   } catch (err) {
-    next(err);
+    next(nameTaken(err));
   }
 });
 
@@ -372,13 +383,13 @@ router.post(
       const section = await Section.create({
         tenantId: req.tenant._id,
         classId,
-        name,
+        name: batchNameSchema.parse(name),
         classTeacherId,
         ...times,
       });
       res.status(201).json(section);
     } catch (err) {
-      next(err);
+      next(nameTaken(err));
     }
   }
 );
@@ -413,7 +424,8 @@ router.patch('/sections/:id', requirePermission('tenant:admin'), async (req, res
       // The section mirrors its batch; renaming or re-timing it here would let them drift.
       return res.status(400).json({ error: 'Edit the batch to change its name or hours.' });
     }
-    // Shift hours are the only section fields with a format; a null clears one.
+    if ('name' in body) body.name = batchNameSchema.parse(body.name);
+    // A null clears a shift hour.
     if ('startTime' in body || 'endTime' in body) {
       const times = sectionTimesSchema.parse({ startTime: body.startTime, endTime: body.endTime });
       for (const key of ['startTime', 'endTime']) {
@@ -434,7 +446,7 @@ router.patch('/sections/:id', requirePermission('tenant:admin'), async (req, res
     if (!section) return res.status(404).json({ error: 'Not found' });
     res.json(section);
   } catch (err) {
-    next(err);
+    next(nameTaken(err));
   }
 });
 

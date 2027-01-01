@@ -34,6 +34,24 @@ test.describe('student pages on a phone', () => {
   });
 });
 
+test.describe('marking attendance on a phone', () => {
+  test.use({ storageState: AUTH_STATES.teacher });
+
+  test('fits the screen, with choices at least 44px tall', async ({ page }) => {
+    await page.goto('/attendance?date=2025-07-13');
+    const row = page.getByTestId('attendance-2025-TEST-001');
+    await expect(row).toBeVisible();
+    expect(await noSidewaysScroll(page)).toBe(true);
+    for (const label of await row.locator('label').all()) {
+      const { width, height } = await label.boundingBox();
+      expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
+    }
+    await row.getByText('Present', { exact: true }).tap();
+    await expect(row.getByRole('radio', { name: 'Present' })).toBeChecked();
+    await expect(page.getByRole('button', { name: 'Save attendance' })).toBeEnabled();
+  });
+});
+
 test.describe('administrator people pages on a phone', () => {
   test.use({ storageState: AUTH_STATES.tenant_admin });
 
