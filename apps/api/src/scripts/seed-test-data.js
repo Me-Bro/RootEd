@@ -110,6 +110,7 @@ const USERS = {
   coachingLearner: { email: 'learner1@coaching.local', username: 'test-coaching-learner1' },
   tuitionLearner: { email: 'learner1@tuition.local', username: 'test-tuition-learner1' },
   // Owner of the centre with no saved profile: the first-run prompt fixture.
+  newCollegeOwner: { email: 'owner@newcollege.local', username: 'test-newcollege-owner' },
   coachingNewOwner: { email: 'owner@coachingnew.local', username: 'test-coachingnew-owner' },
   // Verified, but belonging to no tenant at all — the state every
   // self-registered account starts in, and the only way to exercise
@@ -349,6 +350,38 @@ async function run() {
       },
     },
     { upsert: true, _bypassTenantScope: true }
+  );
+
+  // ── An empty college: an administrator and the role templates, nothing else ──
+  // The Catalyst setup spec builds everything from here.
+  const newCollege =
+    (await Tenant.findOne({ subdomain: 'newcollege' })) ??
+    (await Tenant.create({
+      name: 'New College',
+      subdomain: 'newcollege',
+      orgCode: 'NEWCOLL2',
+      plan: 'starter',
+      orgType: 'college',
+      status: 'active',
+      locale: 'en',
+      timezone: 'Asia/Kolkata',
+      currency: 'INR',
+    }));
+  for (const [templateKey, permissions] of Object.entries(DEFAULT_ROLE_TEMPLATES)) {
+    await Role.findOneAndUpdate(
+      { tenantId: newCollege._id, templateKey },
+      { $setOnInsert: { name: templateKey.replace('_', ' '), permissions, isTemplate: true } },
+      { upsert: true }
+    );
+  }
+  const newCollegeAdminRole = await Role.findOne({
+    tenantId: newCollege._id,
+    templateKey: 'tenant_admin',
+  }).lean();
+  await TenantMembership.findOneAndUpdate(
+    { tenantId: newCollege._id, userId: users.newCollegeOwner._id },
+    { $setOnInsert: { roleIds: [newCollegeAdminRole._id], status: 'active' } },
+    { upsert: true }
   );
 
   // ── Tuition-center tenant (org-type gating fixture) ──────────────────────

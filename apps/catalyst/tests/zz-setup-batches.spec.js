@@ -1,7 +1,7 @@
 // Runs last (one worker, file order): a batch cannot be deleted, and a programme with no grade
 // level sorts first, which would change the default batch every other spec relies on.
 import { test, expect } from '@playwright/test';
-import { AUTH_STATES } from './fixtures/auth.js';
+import { AUTH_STATES, TEST_USERS, loginViaUi } from './fixtures/auth.js';
 
 test.describe('an administrator sets up programmes and batches', () => {
   test.use({ storageState: AUTH_STATES.tenant_admin });
@@ -47,4 +47,63 @@ test.describe('a trainer', () => {
     await page.goto('/setup');
     await expect(page).toHaveURL(/\/dashboard/);
   });
+});
+
+test('an empty college is set up using Catalyst only (AC1)', async ({ page }) => {
+  await loginViaUi(page, TEST_USERS.newCollegeOwner);
+  await page.goto('/setup');
+
+  // The first run needs an academic year, asked for on the same card.
+  const addRun = page.getByRole('button', { name: 'Add programme run' });
+  const createYear = page.getByRole('button', { name: /academic year/i });
+  const runCard = page.locator('form', { has: createYear });
+  await runCard.getByLabel('Name').fill('2026-27');
+  await runCard.getByLabel('Starts').fill('2026-06-01');
+  await runCard.getByLabel('Ends').fill('2027-05-31');
+  await createYear.click();
+  const runForm = page.locator('form', { has: addRun });
+  await runForm.getByLabel('Name').fill('Career Ready 2026');
+  await runForm.getByLabel('Starts').fill('2026-07-01');
+  await runForm.getByLabel('Ends').fill('2026-12-31');
+  await addRun.click();
+  await expect(page.getByRole('cell', { name: 'Career Ready 2026' })).toBeVisible();
+
+  const moduleForm = page.locator('form', {
+    has: page.getByRole('button', { name: 'Add module' }),
+  });
+  await moduleForm.getByLabel('Name').fill('Git');
+  await moduleForm.getByLabel('Code').fill('GIT');
+  await moduleForm.getByRole('button', { name: 'Add module' }).click();
+  await expect(page.getByRole('cell', { name: 'GIT', exact: true })).toBeVisible();
+
+  await page.getByLabel('Programme name').fill('BCA');
+  await page.getByRole('button', { name: 'Add programme', exact: true }).click();
+  const programme = page.getByRole('region', { name: 'BCA', exact: true });
+  await programme.getByLabel('Batch name in BCA').fill('A');
+  await programme.getByRole('button', { name: 'Add batch' }).click();
+  await expect(programme.getByRole('button', { name: 'Rename A' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Team' }).click();
+  await page.getByRole('button', { name: 'Add person' }).click();
+  const person = page.getByRole('form', { name: 'Add a team member' });
+  await person.getByLabel('First name').fill('Meera');
+  await person.getByLabel('Last name').fill('Nair');
+  await person.getByLabel('Email').fill('trainer@newcollege.local');
+  await person.getByLabel('Role').selectOption({ label: 'teacher' });
+  await person.getByRole('button', { name: 'Add person' }).click();
+  await expect(page.getByTestId('person-row-trainer@newcollege.local')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Students' }).click();
+  await page.getByRole('button', { name: 'Add student' }).click();
+  const student = page.getByRole('form', { name: 'Add a student' });
+  await student.getByLabel('Admission no.').fill('NC-1');
+  await student.getByLabel('First name').fill('Eva');
+  await student.getByLabel('Last name').fill('Rao');
+  await student.getByLabel(/^Batch/).selectOption({ label: 'BCA — A' });
+  await student.getByRole('button', { name: 'Add student' }).click();
+  await expect(page.getByTestId('student-row-NC-1')).toBeVisible();
+
+  // The new batch can be marked at once.
+  await page.getByRole('link', { name: 'Attendance' }).click();
+  await expect(page.getByTestId('attendance-NC-1')).toBeVisible();
 });

@@ -16,6 +16,8 @@ export const TEST_USERS = {
   viewer: { email: 'viewer@testschool.local', password: PASSWORD },
   // Linked to Student1 Test (2025-TEST-001); holds only self: permissions.
   student: { email: 'student@testschool.local', password: PASSWORD },
+  // Administrator of a college with no runs, modules, batches or people.
+  newCollegeOwner: { email: 'owner@newcollege.local', password: PASSWORD },
   // Member of testschool (librarian) and secondschool (tenant_admin, no training module).
   multiTenant: { email: 'multi@testschool.local', password: PASSWORD },
 };
