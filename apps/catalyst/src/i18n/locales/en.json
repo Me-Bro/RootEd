@@ -228,7 +228,12 @@
       "consent": "Consent to share details with employers",
       "consentHint": "Record that the student has agreed. Nothing is shared automatically.",
       "none": "No applications yet",
-      "noneHint": "Applications appear here once students are matched with employers."
+      "noneHint": "Applications appear here once students are matched with employers.",
+      "noRun": "No programme run",
+      "noRunHint": "These applications are not counted in any batch report until you choose the run they were made in.",
+      "runFor": "Programme run for {{name}}",
+      "assignRun": "Assign run",
+      "assignRunFor": "Assign run for {{name}}"
     },
     "readiness": {
       "admissionNo": "Admission no.",
@@ -285,7 +290,7 @@
     "attendance": "Attendance",
     "attendanceHint": "{{present}} days present, {{absent}} absent",
     "assignments": "Assignments",
-    "assignmentsHint": "Marks earned on reviewed work, out of all marks on offer",
+    "assignmentsHint": "Marks earned, out of work that is reviewed or overdue",
     "finalScore": "Final score",
     "improvement": "Improvement",
     "marksGained": "+{{count}} marks",

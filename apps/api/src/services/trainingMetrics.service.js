@@ -18,9 +18,10 @@ const TRAINING_GRADE_TYPES = ['baseline', 'final', 'mock_interview'];
  * Staff-facing: it sees every grade and every submission, published or not —
  * students get a filtered view of their own through /me/progress instead.
  * Attendance is limited to the term's own date range, since a batch is
- * measured over its run.
+ * measured over its run, and only placement applications made for this run count.
  */
-export async function getBatchMetrics(tenantId, { sectionId, termId }) {
+export async function getBatchMetrics(tenant, { sectionId, termId }) {
+  const tenantId = tenant._id;
   await assertRefs(tenantId, { sectionId });
   const term = await Term.findOne({ _id: termId, tenantId }).lean();
   if (!term) throw new AppError('Term not found', 404);
@@ -48,9 +49,9 @@ export async function getBatchMetrics(tenantId, { sectionId, termId }) {
       },
       GRADE_FIELDS
     ).lean(),
-    Assignment.find({ tenantId, sectionId, termId }, 'maxScore').lean(),
+    Assignment.find({ tenantId, sectionId, termId }, 'maxScore dueDate').lean(),
     Project.find({ tenantId, sectionId, termId }, 'memberIds reviewScore').lean(),
-    PlacementApplication.find({ tenantId, studentId: { $in: studentIds } }).lean(),
+    PlacementApplication.find({ tenantId, termId, studentId: { $in: studentIds } }).lean(),
   ]);
   const submissions = await Submission.find(
     { tenantId, assignmentId: { $in: assignments.map((a) => a._id) } },
@@ -65,6 +66,7 @@ export async function getBatchMetrics(tenantId, { sectionId, termId }) {
     submissions,
     projects,
     placements,
+    timezone: tenant.timezone,
   });
 
   const studentById = new Map(batch.map((b) => [String(b.student._id), b.student]));

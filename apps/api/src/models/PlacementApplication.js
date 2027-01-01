@@ -10,6 +10,9 @@ const placementApplicationSchema = new mongoose.Schema(
     tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', required: true },
     studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
     employerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Employer', required: true },
+    // The programme run it was made for; batch reports count only their own run. Required by the
+    // API on creation, optional here: older applications may not have one (migration 0015).
+    termId: { type: mongoose.Schema.Types.ObjectId, ref: 'Term' },
     role: { type: String, required: true, trim: true },
     stage: { type: String, enum: PLACEMENT_STAGES, default: 'applied' },
     appliedAt: { type: Date, default: Date.now },

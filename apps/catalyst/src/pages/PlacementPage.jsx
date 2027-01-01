@@ -89,7 +89,7 @@ function EmployerSection({ employers, canWrite, onChanged }) {
   );
 }
 
-function NewApplicationForm({ roster, employers, onCreated }) {
+function NewApplicationForm({ roster, employers, termId, onCreated }) {
   const { t } = useTranslation();
   const [studentId, setStudentId] = useState('');
   const [employerId, setEmployerId] = useState('');
@@ -100,6 +100,7 @@ function NewApplicationForm({ roster, employers, onCreated }) {
       api.post('/training/placements', {
         studentId: studentId || roster[0]?.student._id,
         employerId: employerId || employers[0]?._id,
+        termId,
         role,
       }),
     onSuccess: () => {
@@ -227,6 +228,73 @@ function ApplicationRow({ application, canWrite, onChanged }) {
   );
 }
 
+/**
+ * Applications recorded before they belonged to a programme run. They are in no batch report,
+ * so they are shown apart, with the run picked above offered as the one to assign.
+ */
+function UnassignedApplications({ applications, terms, defaultTermId, canWrite, onChanged }) {
+  const { t, i18n } = useTranslation();
+  const [chosen, setChosen] = useState({});
+  const assign = useMutation({
+    mutationFn: ({ id, termId }) => api.put(`/training/placements/${id}/term`, { termId }),
+    onSuccess: onChanged,
+  });
+
+  return (
+    <Card data-testid="unassigned-applications">
+      <CardHeader>
+        <CardTitle as="h2">{t('training.placement.noRun')}</CardTitle>
+        <p className="text-sm text-muted-foreground">{t('training.placement.noRunHint')}</p>
+      </CardHeader>
+      <CardContent>
+        {assign.error && <ErrorNote error={assign.error} />}
+        <ul className="flex flex-col gap-3">
+          {applications.map((a) => {
+            const name = fullName(a.student);
+            const termId = chosen[a._id] ?? defaultTermId;
+            return (
+              <li key={a._id} className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{name}</span>
+                <span>{a.employer?.name ?? '—'}</span>
+                <span className="text-muted-foreground">{a.role}</span>
+                <Badge variant={STAGE_VARIANT[a.stage]}>{t(`training.stage.${a.stage}`)}</Badge>
+                <span className="text-xs text-muted-foreground">
+                  {fmtDate(a.appliedAt, i18n.language)}
+                </span>
+                {canWrite && (
+                  <span className="flex items-center gap-2">
+                    <select
+                      aria-label={t('training.placement.runFor', { name })}
+                      className="h-8 rounded-lg border border-input bg-card px-2 text-sm"
+                      value={termId}
+                      onChange={(e) => setChosen((c) => ({ ...c, [a._id]: e.target.value }))}
+                    >
+                      {terms.map((term) => (
+                        <option key={term._id} value={term._id}>
+                          {term.name}
+                        </option>
+                      ))}
+                    </select>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={assign.isPending}
+                      aria-label={t('training.placement.assignRunFor', { name })}
+                      onClick={() => assign.mutate({ id: a._id, termId })}
+                    >
+                      {t('training.placement.assignRun')}
+                    </Button>
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
 function ConsentSection({ roster, canWrite, onChanged }) {
   const { t } = useTranslation();
   const set = useMutation({
@@ -291,7 +359,9 @@ export default function PlacementPage() {
     enabled: batch.ready,
   });
 
-  const allApplications = placementsQuery.data ?? [];
+  const everyRun = placementsQuery.data ?? [];
+  const allApplications = everyRun.filter((a) => a.termId === batch.termId);
+  const unassigned = everyRun.filter((a) => !a.termId);
   const applications = allApplications.filter((a) =>
     matchesQuery(search, fullName(a.student), a.student?.admissionNo, a.employer?.name, a.role)
   );
@@ -330,21 +400,26 @@ export default function PlacementPage() {
         description={t('training.placement.description')}
       />
       <BatchGate batch={batch}>
-        <BatchPicker batch={batch} showTerm={false} />
+        <BatchPicker batch={batch} />
         <EmployerSection
           employers={employers}
           canWrite={canWrite}
           onChanged={() => queryClient.invalidateQueries({ queryKey: ['training-employers'] })}
         />
         {canWrite && (
-          <NewApplicationForm roster={roster} employers={employers} onCreated={refreshPlacements} />
+          <NewApplicationForm
+            roster={roster}
+            employers={employers}
+            termId={batch.termId}
+            onCreated={refreshPlacements}
+          />
         )}
 
         {placementsQuery.isLoading && <ListSkeleton />}
         {placementsQuery.error && (
           <ErrorNote error={placementsQuery.error} onRetry={placementsQuery.refetch} />
         )}
-        {placementsQuery.data?.length === 0 && (
+        {placementsQuery.isSuccess && allApplications.length === 0 && (
           <EmptyState
             title={t('training.placement.none')}
             description={t('training.placement.noneHint')}
@@ -391,6 +466,16 @@ export default function PlacementPage() {
               </Table>
             </CardContent>
           </Card>
+        )}
+
+        {unassigned.length > 0 && (
+          <UnassignedApplications
+            applications={unassigned}
+            terms={batch.terms}
+            defaultTermId={batch.termId}
+            canWrite={canWrite}
+            onChanged={refreshPlacements}
+          />
         )}
 
         <ConsentSection

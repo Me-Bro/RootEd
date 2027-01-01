@@ -115,6 +115,7 @@ export const updateEmployerSchema = z
 
 export const createPlacementSchema = z.object({
   studentId: objectId,
+  termId: objectId,
   employerId: objectId,
   role: title,
   appliedAt: dateString.optional(),
@@ -128,6 +129,8 @@ export const movePlacementSchema = z
     notes: shortText(2000).optional(),
   })
   .strict();
+
+export const placementTermSchema = z.object({ termId: objectId }).strict();
 
 export const placementQuerySchema = z.object({
   sectionId: objectId.optional(),

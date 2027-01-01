@@ -223,7 +223,7 @@ router.get(
     try {
       const { termId } = progressQuerySchema.parse(req.query);
       res.json(
-        await getStudentProgress(req.tenant._id, {
+        await getStudentProgress(req.tenant, {
           studentId: studentIdOf(req),
           sectionId: req.subjects?.sectionId ?? null,
           termId,

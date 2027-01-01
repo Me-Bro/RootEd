@@ -1573,7 +1573,7 @@ async function run() {
     placementApplications.push(
       await PlacementApplication.findOneAndUpdate(
         { tenantId, studentId: student._id, employerId: employer._id, role: 'Junior Developer' },
-        { $set: fields, $setOnInsert: { createdBy: users.teacher._id } },
+        { $set: { ...fields, termId: term._id }, $setOnInsert: { createdBy: users.teacher._id } },
         { upsert: true, new: true, _bypassTenantScope: true }
       ).lean()
     );

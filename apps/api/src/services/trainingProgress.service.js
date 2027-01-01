@@ -23,7 +23,8 @@ const TRAINING_GRADE_TYPES = ['baseline', 'final', 'mock_interview'];
  * reviewed. The same pure functions as the staff view produce the figures, so
  * a student and their trainer never see two different numbers.
  */
-export async function getStudentProgress(tenantId, { studentId, sectionId, termId }) {
+export async function getStudentProgress(tenant, { studentId, sectionId, termId }) {
+  const tenantId = tenant._id;
   const term = termId
     ? await Term.findOne({ _id: termId, tenantId }).lean()
     : await Term.findOne({ tenantId }).sort({ startDate: -1 }).lean();
@@ -93,9 +94,11 @@ export async function getStudentProgress(tenantId, { studentId, sectionId, termI
     attendance: records,
     grades: visibleGrades,
     assignments,
-    submissions: submissions.filter((s) => s.status === 'reviewed'),
+    // All of them, or work awaiting review would be scored as missing.
+    submissions,
     projects: project ? [project] : [],
     placements,
+    timezone: tenant.timezone,
   });
   const [row] = rows;
 

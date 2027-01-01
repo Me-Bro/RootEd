@@ -6,7 +6,7 @@ import { Select } from '@/components/ui/Input.jsx';
 import { EmptyState, ErrorNote, Spinner } from '@/components/ui/Feedback.jsx';
 
 /** The batch + programme-run chooser every staff page starts with. */
-export function BatchPicker({ batch, showTerm = true }) {
+export function BatchPicker({ batch }) {
   const { t } = useTranslation();
   return (
     <div className="flex flex-wrap items-end gap-3">
@@ -23,21 +23,19 @@ export function BatchPicker({ batch, showTerm = true }) {
           ))}
         </Select>
       </div>
-      {showTerm && (
-        <div className="min-w-48">
-          <Select
-            label={t('training.batch.term')}
-            value={batch.termId}
-            onChange={(e) => batch.setTermId(e.target.value)}
-          >
-            {batch.terms.map((term) => (
-              <option key={term._id} value={term._id}>
-                {term.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      )}
+      <div className="min-w-48">
+        <Select
+          label={t('training.batch.term')}
+          value={batch.termId}
+          onChange={(e) => batch.setTermId(e.target.value)}
+        >
+          {batch.terms.map((term) => (
+            <option key={term._id} value={term._id}>
+              {term.name}
+            </option>
+          ))}
+        </Select>
+      </div>
     </div>
   );
 }

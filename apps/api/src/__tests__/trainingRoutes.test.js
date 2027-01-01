@@ -458,6 +458,7 @@ describe('placements', () => {
   const body = (role = 'Junior Developer') => ({
     studentId: String(fx.s1._id),
     employerId: employer._id,
+    termId: String(fx.term._id),
     role,
   });
 
@@ -969,6 +970,7 @@ describe('metrics, readiness, report and student progress', () => {
       tenantId: C._id,
       studentId: s1._id,
       employerId: employer._id,
+      termId: cx.term._id,
       role: 'Developer',
       stage: 'joined',
       appliedAt: new Date('2026-10-01'),
@@ -980,6 +982,7 @@ describe('metrics, readiness, report and student progress', () => {
       tenantId: C._id,
       studentId: s2._id,
       employerId: employer._id,
+      termId: cx.term._id,
       role: 'Developer',
       stage: 'applied',
       appliedAt: new Date('2026-10-02'),
@@ -1163,7 +1166,8 @@ describe('metrics, readiness, report and student progress', () => {
         score: null,
         feedback: null,
       });
-      expect(res.body.summary.assignmentsPct).toBe(0);
+      // Waiting for the trainer: not counted yet, rather than scored as 0.
+      expect(res.body.summary.assignmentsPct).toBeNull();
       await Submission.updateOne(
         { tenantId: C._id, studentId: cx.s1._id },
         { status: 'reviewed', score: 15, feedback: 'Strong work' }

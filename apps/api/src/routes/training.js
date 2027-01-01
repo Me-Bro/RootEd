@@ -11,6 +11,7 @@ import {
   updateEmployerSchema,
   createPlacementSchema,
   movePlacementSchema,
+  placementTermSchema,
   placementQuerySchema,
   consentSchema,
   completionSchema,
@@ -465,6 +466,7 @@ router.post(
         Student.exists({ _id: studentId, tenantId }),
         Employer.exists({ _id: employerId, tenantId }),
       ]);
+      await assertRefs(tenantId, { termId: req.body.termId });
       if (!student) throw new AppError('Student not found', 404);
       if (!employer) throw new AppError('Employer not found', 404);
 
@@ -517,6 +519,35 @@ router.patch(
         { before: { stage: before.stage }, after: { stage: application.stage } }
       );
       res.json(application);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Which programme run an application belongs to. Older applications have none, and are in no
+// batch report until someone who knows says which run they were for.
+router.put(
+  '/placements/:id/term',
+  requirePermission('training:write'),
+  validate(placementTermSchema),
+  async (req, res, next) => {
+    try {
+      const tenantId = req.tenant._id;
+      const { termId } = req.body;
+      await assertRefs(tenantId, { termId });
+      const before = await PlacementApplication.findOneAndUpdate(
+        { _id: req.params.id, tenantId },
+        { $set: { termId } }
+      ).lean();
+      if (!before) throw new AppError('Not found', 404);
+      await audit(
+        req,
+        'training.placement.term',
+        { model: 'PlacementApplication', id: before._id },
+        { before: { termId: before.termId ?? null }, after: { termId } }
+      );
+      res.json({ ...before, termId });
     } catch (err) {
       next(err);
     }
@@ -649,7 +680,7 @@ router.put(
 router.get('/metrics', requirePermission('training:read'), async (req, res, next) => {
   try {
     const query = batchTermQuerySchema.parse(req.query);
-    const { term, metrics } = await getBatchMetrics(req.tenant._id, query);
+    const { term, metrics } = await getBatchMetrics(req.tenant, query);
     res.json({ ...query, term, metrics });
   } catch (err) {
     next(err);
@@ -659,7 +690,7 @@ router.get('/metrics', requirePermission('training:read'), async (req, res, next
 router.get('/readiness', requirePermission('training:read'), async (req, res, next) => {
   try {
     const query = batchTermQuerySchema.parse(req.query);
-    const { term, rows } = await getBatchMetrics(req.tenant._id, query);
+    const { term, rows } = await getBatchMetrics(req.tenant, query);
     res.json({ ...query, term, rows });
   } catch (err) {
     next(err);
@@ -671,7 +702,7 @@ router.get('/report.pdf', requirePermission('training:read'), async (req, res, n
     const tenantId = req.tenant._id;
     const query = batchTermQuerySchema.parse(req.query);
     const [{ term, metrics }, section] = await Promise.all([
-      getBatchMetrics(tenantId, query),
+      getBatchMetrics(req.tenant, query),
       Section.findOne({ _id: query.sectionId, tenantId }).populate('classId', 'name').lean(),
     ]);
 
