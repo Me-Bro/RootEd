@@ -30,6 +30,8 @@ import { Employer } from '../models/Employer.js';
 import { PlacementApplication } from '../models/PlacementApplication.js';
 import { Student } from '../models/Student.js';
 import { Enrollment } from '../models/Enrollment.js';
+import { User } from '../models/User.js';
+import { setPlacementConsent, studentsWithLogin } from '../services/placementConsent.service.js';
 import { auditLog } from '../services/audit.service.js';
 import { notifyStudents } from '../services/notification.service.js';
 import { logger } from '../utils/logger.js';
@@ -437,7 +439,7 @@ router.get('/placements', requirePermission('training:read'), async (req, res, n
     const [students, employers] = await Promise.all([
       Student.find(
         { tenantId, _id: { $in: applications.map((a) => a.studentId) } },
-        'firstName lastName admissionNo'
+        'firstName lastName admissionNo placementConsent.granted'
       ).lean(),
       Employer.find(
         { tenantId, _id: { $in: applications.map((a) => a.employerId) } },
@@ -468,12 +470,18 @@ router.post(
       const tenantId = req.tenant._id;
       const { studentId, employerId } = req.body;
       const [student, employer] = await Promise.all([
-        Student.exists({ _id: studentId, tenantId }),
+        Student.findOne({ _id: studentId, tenantId }, 'placementConsent').lean(),
         Employer.exists({ _id: employerId, tenantId }),
       ]);
       await assertRefs(tenantId, { termId: req.body.termId });
       if (!student) throw new AppError('Student not found', 404);
       if (!employer) throw new AppError('Employer not found', 404);
+      if (!student.placementConsent?.granted) {
+        throw new AppError(
+          'This student has not agreed to share their details with employers',
+          409
+        );
+      }
 
       const application = await PlacementApplication.create({
         ...req.body,
@@ -565,28 +573,14 @@ router.put(
   validate(consentSchema),
   async (req, res, next) => {
     try {
-      const student = await Student.findOneAndUpdate(
-        { _id: req.params.id, tenantId: req.tenant._id },
-        {
-          $set: {
-            placementConsent: {
-              granted: req.body.granted,
-              at: new Date(),
-              recordedBy: req.user.sub,
-            },
-          },
-        },
-        { new: true, projection: 'placementConsent' }
-      );
-      if (!student) throw new AppError('Not found', 404);
-
-      await audit(
-        req,
-        'training.consent.set',
-        { model: 'Student', id: student._id },
-        { after: { granted: req.body.granted } }
-      );
-      res.json({ _id: student._id, placementConsent: student.placementConsent });
+      const placementConsent = await setPlacementConsent(req.tenant._id, {
+        studentId: req.params.id,
+        granted: req.body.granted,
+        source: 'staff',
+        actorId: req.user.sub,
+        ip: req.ip,
+      });
+      res.json({ _id: req.params.id, placementConsent });
     } catch (err) {
       next(err);
     }
@@ -599,7 +593,28 @@ router.get('/enrollments', requirePermission('training:read'), async (req, res, 
   try {
     const { sectionId } = batchQuerySchema.parse(req.query);
     await assertRefs(req.tenant._id, { sectionId });
-    res.json(await getBatchEnrollments(req.tenant._id, sectionId));
+    const batch = await getBatchEnrollments(req.tenant._id, sectionId);
+
+    // Who recorded each consent, and who can give their own.
+    const students = batch.map((b) => b.student);
+    const staffIds = students.map((s) => s.placementConsent?.recordedBy).filter(Boolean);
+    const [withLogin, staff] = await Promise.all([
+      studentsWithLogin(students),
+      User.find({ _id: { $in: staffIds } }, 'firstName lastName').lean(),
+    ]);
+    const nameOf = new Map(
+      staff.map((u) => [String(u._id), [u.firstName, u.lastName].filter(Boolean).join(' ')])
+    );
+    res.json(
+      batch.map(({ student: { userId: _userId, ...student }, ...row }) => ({
+        ...row,
+        student: {
+          ...student,
+          hasLogin: withLogin.has(String(student._id)),
+          consentRecordedBy: nameOf.get(String(student.placementConsent?.recordedBy)) || null,
+        },
+      }))
+    );
   } catch (err) {
     next(err);
   }

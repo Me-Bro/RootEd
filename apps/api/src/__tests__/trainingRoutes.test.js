@@ -454,7 +454,15 @@ describe('placements', () => {
   let employer;
   beforeAll(async () => {
     employer = (await call('post', '/employers', 'teacher', { name: 'Placement Co' })).body;
+    // An application needs consent; the consent rules themselves are in catalystConsent.test.js.
+    await Student.updateMany(
+      { tenantId: tenants.A._id },
+      { $set: { placementConsent: { granted: true, source: 'staff' } } }
+    );
   });
+  afterAll(() =>
+    Student.updateMany({ tenantId: tenants.A._id }, { $unset: { placementConsent: 1 } })
+  );
   const body = (role = 'Junior Developer') => ({
     studentId: String(fx.s1._id),
     employerId: employer._id,

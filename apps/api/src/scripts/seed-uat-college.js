@@ -402,7 +402,12 @@ async function run() {
       { _id: s._id, tenantId },
       {
         $set: {
-          placementConsent: { granted: true, at: daysAgo(30), recordedBy: staff.trainer1._id },
+          placementConsent: {
+            granted: true,
+            at: daysAgo(30),
+            recordedBy: staff.trainer1._id,
+            source: 'staff',
+          },
         },
       },
       BYPASS

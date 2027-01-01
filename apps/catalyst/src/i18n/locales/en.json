@@ -3,7 +3,9 @@
     "brand": "RR Cloud Career Catalyst",
     "tagline": "Training and placement progress for your college",
     "language": "Language",
-    "skipToContent": "Skip to content"
+    "skipToContent": "Skip to content",
+    "newEnquiries_one": "{{count}} new",
+    "newEnquiries_other": "{{count}} new"
   },
   "toast": {
     "saved": "Saved"
@@ -236,14 +238,23 @@
       "moveFor": "Move {{name}} to",
       "moveButtonFor": "Move {{name}}",
       "consent": "Consent to share details with employers",
-      "consentHint": "Record that the student has agreed. Nothing is shared automatically.",
+      "consentHint": "Students with a login agree for themselves on My progress. Record it here only for a student without one. You can withdraw it for anyone.",
       "none": "No applications yet",
       "noneHint": "Applications appear here once students are matched with employers.",
       "noRun": "No programme run",
       "noRunHint": "These applications are not counted in any batch report until you choose the run they were made in.",
       "runFor": "Programme run for {{name}}",
       "assignRun": "Assign run",
-      "assignRunFor": "Assign run for {{name}}"
+      "assignRunFor": "Assign run for {{name}}",
+      "noConsentOption": "{{name}} (no consent)",
+      "needsConsent": "{{name}} has not agreed to share their details with employers, so cannot be put forward yet.",
+      "consentWithdrawn": "Consent withdrawn",
+      "consentAskStudent": "Not decided yet. The student agrees on My progress.",
+      "consentByStudent": "Agreed by the student on {{date}}",
+      "withdrawnByStudent": "Withdrawn by the student on {{date}}",
+      "consentByStaff": "Recorded by {{name}} on {{date}}",
+      "withdrawnByStaff": "Withdrawn by {{name}} on {{date}}",
+      "staff": "staff"
     },
     "readiness": {
       "admissionNo": "Admission no.",
@@ -342,6 +353,34 @@
       "hint": "Add a link, an answer, or both. You can change it until your trainer has reviewed it.",
       "submit": "Hand in work",
       "reopened": "Your trainer reopened this. Change it and hand it in again."
+    },
+    "consent": {
+      "title": "Sharing your details with employers",
+      "what": {
+        "label": "What is shared",
+        "text": "Your name, contact details, course, and your marks and project results from this programme."
+      },
+      "who": {
+        "label": "With whom",
+        "text": "Employers your college puts you forward to for a job or internship."
+      },
+      "why": {
+        "label": "Why",
+        "text": "So they can consider you for a role. Nothing is shared if you do not agree, and your training is not affected."
+      },
+      "withdraw": {
+        "label": "Changing your mind",
+        "text": "You can withdraw at any time on this page. Your college is then told not to share your details again. Details an employer already has are not recalled."
+      },
+      "state": {
+        "undecided": "You have not decided. Your details are not to be shared.",
+        "agreed": "You agreed on {{date}}.",
+        "recordedByStaff": "Your consent was recorded by your college on {{date}}.",
+        "withdrawn": "Consent withdrawn on {{date}}. Your college is told: do not share your details."
+      },
+      "agreeButton": "I agree",
+      "withdrawButton": "Withdraw consent",
+      "confirmWithdraw": "Yes, withdraw"
     }
   },
   "outcomes": {

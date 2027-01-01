@@ -7,6 +7,7 @@ import { useAuth } from '@/contexts/useAuth.js';
 import { hasPermission } from '@/lib/access.js';
 import { fmtDate, fmtNum, fmtPct } from '@/lib/format.js';
 import { useUnsavedGuard } from '@/hooks/useUnsavedGuard.js';
+import { ConsentCard } from '@/components/ConsentCard.jsx';
 import { HandedIn } from '@/components/HandedIn.jsx';
 import { Button } from '@/components/ui/Button.jsx';
 import { Input, Select, Textarea } from '@/components/ui/Input.jsx';
@@ -233,6 +234,7 @@ export default function MyProgressPage() {
       <div className="flex flex-col gap-6">
         <PageHeader title={t('me.progressTitle')} />
         <EmptyState title={t('me.noTerm')} description={t('me.noTermHint')} />
+        <ConsentCard />
       </div>
     );
   }
@@ -404,6 +406,8 @@ export default function MyProgressPage() {
           <p className="mt-3 text-xs text-muted-foreground">{t('me.placementDisclaimer')}</p>
         </CardContent>
       </Card>
+
+      <ConsentCard />
     </div>
   );
 }

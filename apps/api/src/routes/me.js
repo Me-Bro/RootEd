@@ -38,6 +38,7 @@ import {
   roadmapProgressUpdateSchema,
   scanVisitSchema,
   handInSchema,
+  ownConsentSchema,
 } from '@rooted/shared/schemas';
 import { scanToggle } from '../services/visit.service.js';
 import { auditLog } from '../services/audit.service.js';
@@ -48,6 +49,7 @@ import {
   summariseMyRoadmaps,
   getLeaderboard,
 } from '../services/roadmap.service.js';
+import { setPlacementConsent } from '../services/placementConsent.service.js';
 import { handInWork } from '../services/training.service.js';
 import { getStudentProgress } from '../services/trainingProgress.service.js';
 
@@ -231,6 +233,51 @@ router.get(
           termId,
         })
       );
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// A student's own decision about sharing their details with employers.
+const consentView = ({ granted = null, at = null, source = null } = {}) => ({
+  granted,
+  at,
+  source,
+});
+
+router.get(
+  '/placement-consent',
+  requireModuleEnabled('training'),
+  requirePermission('self:training:read'),
+  async (req, res, next) => {
+    try {
+      const student = await Student.findOne(
+        { _id: studentIdOf(req), tenantId: req.tenant._id },
+        'placementConsent'
+      ).lean();
+      res.json(consentView(student?.placementConsent));
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.put(
+  '/placement-consent',
+  requireModuleEnabled('training'),
+  requirePermission('self:training:write'),
+  validate(ownConsentSchema),
+  async (req, res, next) => {
+    try {
+      const saved = await setPlacementConsent(req.tenant._id, {
+        studentId: studentIdOf(req),
+        granted: req.body.granted,
+        source: 'student',
+        actorId: req.user.sub,
+        ip: req.ip,
+      });
+      res.json(consentView(saved));
     } catch (err) {
       next(err);
     }

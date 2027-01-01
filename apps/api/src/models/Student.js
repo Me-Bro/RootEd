@@ -108,6 +108,9 @@ const studentSchema = new mongoose.Schema(
       granted: { type: Boolean },
       at: { type: Date },
       recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      source: { type: String, enum: ['student', 'staff'] },
+      // Which wording of the notice the student agreed to.
+      noticeVersion: { type: String },
     },
     documents: [documentSchema],
   },

@@ -94,11 +94,13 @@ function NewApplicationForm({ roster, employers, termId, onCreated }) {
   const [studentId, setStudentId] = useState('');
   const [employerId, setEmployerId] = useState('');
   const [role, setRole] = useState('');
+  const chosen = (roster.find((r) => r.student._id === studentId) ?? roster[0])?.student;
+  const agreed = Boolean(chosen?.placementConsent?.granted);
 
   const create = useMutation({
     mutationFn: () =>
       api.post('/training/placements', {
-        studentId: studentId || roster[0]?.student._id,
+        studentId: chosen._id,
         employerId: employerId || employers[0]?._id,
         termId,
         role,
@@ -124,12 +126,14 @@ function NewApplicationForm({ roster, employers, termId, onCreated }) {
         >
           <Select
             label={t('training.common.student')}
-            value={studentId || roster[0]?.student._id || ''}
+            value={chosen?._id ?? ''}
             onChange={(e) => setStudentId(e.target.value)}
           >
             {roster.map(({ student }) => (
               <option key={student._id} value={student._id}>
-                {fullName(student)}
+                {student.placementConsent?.granted
+                  ? fullName(student)
+                  : t('training.placement.noConsentOption', { name: fullName(student) })}
               </option>
             ))}
           </Select>
@@ -151,17 +155,30 @@ function NewApplicationForm({ roster, employers, termId, onCreated }) {
             required
           />
           <div className="flex items-end">
-            <Button
-              type="submit"
-              disabled={create.isPending || !roster.length || !employers.length}
-            >
+            <Button type="submit" disabled={create.isPending || !agreed || !employers.length}>
               {t('training.placement.addApplication')}
             </Button>
           </div>
         </form>
+        {chosen && !agreed && (
+          <p className="mt-3 text-sm text-muted-foreground" role="status">
+            {t('training.placement.needsConsent', { name: fullName(chosen) })}
+          </p>
+        )}
         {create.error && <ErrorNote error={create.error} />}
       </CardContent>
     </Card>
+  );
+}
+
+/** An application already made goes on after a withdrawal, but staff must know before sharing. */
+function ConsentWithdrawn({ student }) {
+  const { t } = useTranslation();
+  if (student?.placementConsent?.granted !== false) return null;
+  return (
+    <span className="ml-2">
+      <Badge variant="danger">{t('training.placement.consentWithdrawn')}</Badge>
+    </span>
   );
 }
 
@@ -181,7 +198,10 @@ function ApplicationRow({ application, canWrite, onChanged }) {
 
   return (
     <TableRow data-testid={`application-${application.student?.admissionNo}-${application.role}`}>
-      <TableCell className="font-medium">{who}</TableCell>
+      <TableCell className="font-medium">
+        {who}
+        <ConsentWithdrawn student={application.student} />
+      </TableCell>
       <TableCell>{application.employer?.name ?? '—'}</TableCell>
       <TableCell>{application.role}</TableCell>
       <TableCell>
@@ -255,6 +275,7 @@ function UnassignedApplications({ applications, terms, defaultTermId, canWrite, 
             return (
               <li key={a._id} className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{name}</span>
+                <ConsentWithdrawn student={a.student} />
                 <span>{a.employer?.name ?? '—'}</span>
                 <span className="text-muted-foreground">{a.role}</span>
                 <Badge variant={STAGE_VARIANT[a.stage]}>{t(`training.stage.${a.stage}`)}</Badge>
@@ -295,8 +316,21 @@ function UnassignedApplications({ applications, terms, defaultTermId, canWrite, 
   );
 }
 
+function consentNote(student, t, language) {
+  const { granted, source, at } = student.placementConsent ?? {};
+  const date = fmtDate(at, language);
+  if (granted === undefined) {
+    return student.hasLogin ? t('training.placement.consentAskStudent') : null;
+  }
+  if (source === 'student') {
+    return t(`training.placement.${granted ? 'consentByStudent' : 'withdrawnByStudent'}`, { date });
+  }
+  const name = student.consentRecordedBy ?? t('training.placement.staff');
+  return t(`training.placement.${granted ? 'consentByStaff' : 'withdrawnByStaff'}`, { name, date });
+}
+
 function ConsentSection({ roster, canWrite, onChanged }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const set = useMutation({
     mutationFn: ({ id, granted }) => api.put(`/training/students/${id}/consent`, { granted }),
     onSuccess: onChanged,
@@ -317,11 +351,19 @@ function ConsentSection({ roster, canWrite, onChanged }) {
                 <input
                   type="checkbox"
                   checked={Boolean(student.placementConsent?.granted)}
-                  disabled={!canWrite || set.isPending}
+                  // Staff may always withdraw, but a student with a login agrees themselves.
+                  disabled={
+                    !canWrite ||
+                    set.isPending ||
+                    (student.hasLogin && !student.placementConsent?.granted)
+                  }
                   onChange={(e) => set.mutate({ id: student._id, granted: e.target.checked })}
                 />
                 {fullName(student)}
               </label>
+              <p className="pl-5 text-xs text-muted-foreground">
+                {consentNote(student, t, i18n.language)}
+              </p>
             </li>
           ))}
         </ul>

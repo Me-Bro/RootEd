@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { PLACEMENT_STAGES, COMPLETION_STATUSES } from '../constants/index.js';
+import {
+  PLACEMENT_STAGES,
+  COMPLETION_STATUSES,
+  PLACEMENT_CONSENT_NOTICE_VERSION,
+} from '../constants/index.js';
 import { unescapeText } from '../utils/index.js';
 import { httpUrl } from './roadmap.schema.js';
 
@@ -154,6 +158,16 @@ export const placementQuerySchema = z.object({
 });
 
 export const consentSchema = z.object({ granted: z.boolean() }).strict();
+
+// The student's own decision. Agreeing names the wording they were shown, so a page left open
+// from before the wording changed cannot record consent to the new one.
+export const ownConsentSchema = z
+  .object({ granted: z.boolean(), noticeVersion: z.string().max(50).optional() })
+  .strict()
+  .refine((v) => !v.granted || v.noticeVersion === PLACEMENT_CONSENT_NOTICE_VERSION, {
+    message: 'The notice has changed. Reload the page and read it again.',
+    path: ['noticeVersion'],
+  });
 
 // ── Completion (an admin's decision, stored on Enrollment) ──────────────────
 

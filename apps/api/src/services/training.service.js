@@ -67,7 +67,7 @@ export async function getBatchEnrollments(tenantId, sectionId) {
       status: 'active',
       $or: [{ sectionId }, { _id: { $in: enrollments.map((e) => e.studentId) } }],
     },
-    'firstName lastName admissionNo sectionId placementConsent'
+    'firstName lastName admissionNo sectionId placementConsent userId'
   )
     .sort({ admissionNo: 1 })
     .lean();

@@ -1584,7 +1584,12 @@ async function run() {
     { tenantId, _id: activeStudents[0]._id },
     {
       $set: {
-        placementConsent: { granted: true, at: d('2025-08-01'), recordedBy: users.teacher._id },
+        placementConsent: {
+          granted: true,
+          at: d('2025-08-01'),
+          recordedBy: users.teacher._id,
+          source: 'staff',
+        },
       },
     },
     { _bypassTenantScope: true }

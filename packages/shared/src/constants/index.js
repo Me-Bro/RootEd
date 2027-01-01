@@ -297,3 +297,7 @@ export const READINESS_WEIGHTS = {
 
 // The ways the study-center front desk can narrow its learner list (API query and UI chips).
 export const DESK_FILTERS = ['all', 'inside', 'notInside', 'warning'];
+
+// The wording a student agrees to on /me/progress (`me.consent.*` in Catalyst's locale files).
+// Change this whenever that wording changes in meaning. "draft" until the wording is approved.
+export const PLACEMENT_CONSENT_NOTICE_VERSION = 'draft-1';

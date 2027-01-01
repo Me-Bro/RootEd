@@ -60,6 +60,18 @@ const schema = z.object({
         .map((o) => o.trim())
         .filter(Boolean)
     ),
+  // Comma-separated addresses told about each new college enquiry. Blank = nobody is emailed;
+  // the super-admin navigation still counts new ones.
+  ENQUIRY_ALERT_EMAILS: z
+    .string()
+    .default('')
+    .transform((v) =>
+      v
+        .split(',')
+        .map((e) => e.trim())
+        .filter(Boolean)
+    )
+    .pipe(z.array(z.string().email())),
   CSRF_SECRET: z.string().min(32),
   // Google OAuth client id used to verify Google Sign-In ID tokens
   // (audience check). Unset disables POST /auth/google rather than breaking
