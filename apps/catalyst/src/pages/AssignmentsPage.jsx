@@ -5,12 +5,13 @@ import { useTranslation } from 'react-i18next';
 import api from '@/lib/api.js';
 import { useAuth } from '@/contexts/useAuth.js';
 import { hasPermission } from '@/lib/access.js';
+import { HandedIn } from '@/components/HandedIn.jsx';
 import { fmtDate, fullName } from '@/lib/format.js';
 import { useBatch } from '@/hooks/useBatch.js';
 import { BatchGate, BatchPicker } from '@/components/BatchPicker.jsx';
 import { PageHeader } from '@/components/ui/PageHeader.jsx';
 import { Button } from '@/components/ui/Button.jsx';
-import { Input, Select } from '@/components/ui/Input.jsx';
+import { Input, Select, Textarea } from '@/components/ui/Input.jsx';
 import { Badge } from '@/components/ui/Badge.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card.jsx';
 import { EmptyState, ErrorNote, ListSkeleton } from '@/components/ui/Feedback.jsx';
@@ -31,6 +32,7 @@ function NewAssignmentForm({ batch, subjects, subjectsLoaded, onCreated }) {
   const [subjectId, setSubjectId] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [maxScore, setMaxScore] = useState('10');
+  const [description, setDescription] = useState('');
 
   const create = useMutation({
     mutationFn: () =>
@@ -41,9 +43,11 @@ function NewAssignmentForm({ batch, subjects, subjectsLoaded, onCreated }) {
         title,
         dueDate,
         maxScore: Number(maxScore),
+        ...(description.trim() ? { description } : {}),
       }),
     onSuccess: () => {
       setTitle('');
+      setDescription('');
       onCreated();
     },
   });
@@ -96,6 +100,14 @@ function NewAssignmentForm({ batch, subjects, subjectsLoaded, onCreated }) {
             onChange={(e) => setMaxScore(e.target.value)}
             required
           />
+          <div className="sm:col-span-2 lg:col-span-5">
+            <Textarea
+              label={t('training.assignments.descriptionLabel')}
+              value={description}
+              maxLength={2000}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
           <div className="flex items-end sm:col-span-2 lg:col-span-5">
             <Button type="submit" disabled={create.isPending || subjects.length === 0}>
               {t('training.assignments.create')}
@@ -124,17 +136,20 @@ function ScoreRow({ assignment, row, canWrite }) {
   const [score, setScore] = useState(saved?.score ?? '');
   const [feedback, setFeedback] = useState(saved?.feedback ?? '');
 
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['training-submissions', assignment._id] });
+    queryClient.invalidateQueries({ queryKey: ['training-assignments'] });
+  };
   const save = useMutation({
     mutationFn: () =>
       api.put(`/training/assignments/${assignment._id}/submissions/${row.student._id}`, {
         status,
         ...(status === 'reviewed' ? { score: Number(score) } : {}),
         ...(feedback ? { feedback } : {}),
+        // The version on screen: refused if the student has changed it since.
+        handedInAt: saved?.handedInAt ?? null,
       }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['training-submissions', assignment._id] });
-      queryClient.invalidateQueries({ queryKey: ['training-assignments'] });
-    },
+    onSuccess: refresh,
   });
 
   const name = fullName(row.student);
@@ -143,6 +158,7 @@ function ScoreRow({ assignment, row, canWrite }) {
       <TableCell>
         <div className="font-medium">{name}</div>
         <div className="text-xs text-muted-foreground">{row.student.admissionNo}</div>
+        <HandedIn work={saved} late={row.late} />
       </TableCell>
       <TableCell>
         <select
@@ -183,7 +199,14 @@ function ScoreRow({ assignment, row, canWrite }) {
         />
         {save.error && (
           <p role="alert" className="mt-1 text-xs text-destructive">
-            {save.error.response?.data?.error ?? t('common.error')}
+            {save.error.response?.status === 409
+              ? t('training.assignments.changed')
+              : (save.error.response?.data?.error ?? t('common.error'))}{' '}
+            {save.error.response?.status === 409 && (
+              <button type="button" className="font-medium underline" onClick={refresh}>
+                {t('training.assignments.reload')}
+              </button>
+            )}
           </p>
         )}
       </TableCell>
@@ -206,11 +229,16 @@ function ScoreRow({ assignment, row, canWrite }) {
 
 function ScoringGrid({ assignment, canWrite }) {
   const { t } = useTranslation();
+  const [awaitingOnly, setAwaitingOnly] = useState(false);
   const query = useQuery({
     queryKey: ['training-submissions', assignment._id],
     queryFn: () =>
       api.get(`/training/assignments/${assignment._id}/submissions`).then((r) => r.data),
   });
+
+  const rows = (query.data ?? []).filter(
+    (row) => !awaitingOnly || row.submission?.status === 'submitted'
+  );
 
   return (
     <Card data-testid="scoring-grid">
@@ -219,11 +247,27 @@ function ScoringGrid({ assignment, canWrite }) {
           {t('training.assignments.scoring', { title: assignment.title })}
         </CardTitle>
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-3">
+        {assignment.description && (
+          <p className="text-sm whitespace-pre-wrap text-muted-foreground">
+            {assignment.description}
+          </p>
+        )}
+        <label className="flex w-fit items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={awaitingOnly}
+            onChange={(e) => setAwaitingOnly(e.target.checked)}
+          />
+          {t('training.assignments.awaitingOnly')}
+        </label>
         {query.isLoading && <ListSkeleton />}
         {query.error && <ErrorNote error={query.error} onRetry={query.refetch} />}
         {query.data?.length === 0 && <EmptyState title={t('training.assignments.noStudents')} />}
-        {query.data?.length > 0 && (
+        {query.data?.length > 0 && rows.length === 0 && (
+          <EmptyState title={t('training.assignments.noneAwaiting')} />
+        )}
+        {rows.length > 0 && (
           <Table>
             <TableHeader>
               <TableRow>
@@ -237,9 +281,10 @@ function ScoringGrid({ assignment, canWrite }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {query.data.map((row) => (
+              {rows.map((row) => (
                 <ScoreRow
-                  key={row.student._id}
+                  // A changed hand-in starts the row afresh: what was typed judged older work.
+                  key={`${row.student._id}|${row.submission?.handedInAt ?? ''}`}
                   assignment={assignment}
                   row={row}
                   canWrite={canWrite}

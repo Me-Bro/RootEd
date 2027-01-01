@@ -1,8 +1,13 @@
+import mongoose from 'mongoose';
+import { AcademicYear } from '../models/AcademicYear.js';
+import { Class } from '../models/Class.js';
 import { Section } from '../models/Section.js';
 import { Subject } from '../models/Subject.js';
 import { Term } from '../models/Term.js';
 import { Student } from '../models/Student.js';
 import { Enrollment } from '../models/Enrollment.js';
+import { Assignment } from '../models/Assignment.js';
+import { Submission } from '../models/Submission.js';
 import { AppError } from '../middleware/errorHandler.js';
 
 /**
@@ -10,15 +15,37 @@ import { AppError } from '../middleware/errorHandler.js';
  * the validity of an id someone typed in. Without this, a trainer could attach
  * work to another college's section.
  */
-export async function assertRefs(tenantId, { sectionId, subjectId, termId }) {
-  const checks = [];
-  if (sectionId) checks.push([Section, sectionId, 'Section']);
-  if (subjectId) checks.push([Subject, subjectId, 'Subject']);
-  if (termId) checks.push([Term, termId, 'Term']);
+const REF_MODELS = {
+  classId: [Class, 'Class'],
+  sectionId: [Section, 'Section'],
+  subjectId: [Subject, 'Subject'],
+  termId: [Term, 'Term'],
+  academicYearId: [AcademicYear, 'Academic year'],
+  studentId: [Student, 'Student'],
+};
 
-  const found = await Promise.all(checks.map(([Model, id]) => Model.exists({ _id: id, tenantId })));
-  const missing = checks.find((_, i) => !found[i]);
-  if (missing) throw new AppError(`${missing[2]} not found`, 404);
+export const assertRefs = (tenantId, refs) => assertAllRefs(tenantId, [refs]);
+
+/** The same check over many rows: one count per kind of id, however many rows there are. */
+export async function assertAllRefs(tenantId, rows) {
+  await Promise.all(
+    Object.entries(REF_MODELS).map(async ([key, [Model, label]]) => {
+      const ids = [
+        ...new Set(
+          rows
+            .map((r) => r[key])
+            .filter(Boolean)
+            .map(String)
+        ),
+      ];
+      if (!ids.length) return;
+      // Reachable from routes whose body has no schema, where a bad id would be a CastError.
+      const known = ids.every((id) => mongoose.isValidObjectId(id))
+        ? await Model.countDocuments({ tenantId, _id: { $in: ids } })
+        : 0;
+      if (known !== ids.length) throw new AppError(`${label} not found`, 404);
+    })
+  );
 }
 
 /**
@@ -40,7 +67,7 @@ export async function getBatchEnrollments(tenantId, sectionId) {
       status: 'active',
       $or: [{ sectionId }, { _id: { $in: enrollments.map((e) => e.studentId) } }],
     },
-    'firstName lastName admissionNo sectionId placementConsent'
+    'firstName lastName admissionNo sectionId placementConsent userId'
   )
     .sort({ admissionNo: 1 })
     .lean();
@@ -64,4 +91,53 @@ export async function assertOnRoster(tenantId, sectionId, studentIds) {
     throw new AppError('Student is not on this batch', 404);
   }
   return roster;
+}
+
+/**
+ * A student hands in, or changes, their own work. Returns the row before and after.
+ *
+ * Reviewed work is closed. That is part of the filter, so a review landing at the same moment
+ * wins: no row matches, the insert meets the unique index, and the student is told.
+ */
+export async function handInWork(tenantId, { studentId, sectionId, assignmentId, linkUrl, text }) {
+  const assignment =
+    sectionId && mongoose.isValidObjectId(assignmentId)
+      ? await Assignment.exists({ _id: assignmentId, tenantId, sectionId })
+      : null;
+  if (!assignment) throw new AppError('Not found', 404);
+  if (await Enrollment.exists({ tenantId, studentId, sectionId, status: 'dropped' })) {
+    throw new AppError('You are no longer on this batch', 403);
+  }
+
+  const now = new Date();
+  const content = { linkUrl, text };
+  const given = Object.fromEntries(Object.entries(content).filter(([, v]) => v));
+  const cleared = Object.fromEntries(
+    Object.keys(content)
+      .filter((k) => !given[k])
+      .map((k) => [k, 1])
+  );
+  const key = { tenantId, assignmentId, studentId };
+  const save = () =>
+    Submission.findOneAndUpdate(
+      { ...key, status: { $ne: 'reviewed' } },
+      {
+        $set: { ...given, status: 'submitted', submittedAt: now, handedInAt: now },
+        ...(Object.keys(cleared).length ? { $unset: cleared } : {}),
+      },
+      { upsert: true, new: false, runValidators: true, setDefaultsOnInsert: true }
+    ).lean();
+
+  let before;
+  try {
+    before = await save();
+  } catch (err) {
+    if (err?.code !== 11000) throw err;
+    // Either reviewed, or two first hand-ins at once: the second simply becomes a change.
+    if (await Submission.exists({ ...key, status: 'reviewed' })) {
+      throw new AppError('This work has been reviewed and can no longer be changed', 409);
+    }
+    before = await save();
+  }
+  return { before, after: await Submission.findOne(key).lean() };
 }

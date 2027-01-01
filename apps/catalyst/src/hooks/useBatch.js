@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
+import { currentTerm } from '@rooted/shared/utils';
 import api from '@/lib/api.js';
+import { localToday } from '@/lib/format.js';
 
 /**
  * Which batch (a Section) and programme run (a Term) the page is looking at.
@@ -32,8 +34,7 @@ export function useBatch() {
   const terms = termsQuery.data ?? [];
 
   const sectionId = params.get('section') || sections[0]?._id || '';
-  // Terms arrive oldest first; the latest is the programme run people are working in.
-  const termId = params.get('term') || terms[terms.length - 1]?._id || '';
+  const termId = params.get('term') || currentTerm(terms, localToday())?._id || '';
 
   const set = (key) => (value) => {
     const next = new URLSearchParams(params);

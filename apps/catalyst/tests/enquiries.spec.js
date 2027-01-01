@@ -23,6 +23,11 @@ test.describe('platform admin reviews enquiries', () => {
     );
   });
 
+  test('the navigation counts the new ones', async ({ page }) => {
+    await page.goto('/outcomes');
+    await expect(page.getByRole('link', { name: /^Enquiries.*\d+ new/ })).toBeVisible();
+  });
+
   test('filters by status', async ({ page }) => {
     await page.goto('/enquiries');
     await page.getByLabel('Show').selectOption('contacted');

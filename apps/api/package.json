@@ -68,7 +68,8 @@
     ],
     "testPathIgnorePatterns": [
       "/node_modules/",
-      "/src/__tests__/setup-env.js"
+      "/src/__tests__/setup-env.js",
+      "/src/__tests__/catalystHarness.js"
     ]
   }
 }

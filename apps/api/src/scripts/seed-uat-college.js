@@ -394,7 +394,7 @@ async function run() {
         employerId: employers[i % employers.length]._id,
         role: 'Junior Developer',
       },
-      { stage, ...dates, createdBy: staff.trainer1._id }
+      { stage, ...dates, termId: term._id, createdBy: staff.trainer1._id }
     );
   }
   for (const s of batchA.slice(0, 3)) {
@@ -402,7 +402,12 @@ async function run() {
       { _id: s._id, tenantId },
       {
         $set: {
-          placementConsent: { granted: true, at: daysAgo(30), recordedBy: staff.trainer1._id },
+          placementConsent: {
+            granted: true,
+            at: daysAgo(30),
+            recordedBy: staff.trainer1._id,
+            source: 'staff',
+          },
         },
       },
       BYPASS

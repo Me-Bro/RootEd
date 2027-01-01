@@ -1,5 +1,11 @@
 import { lazy } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import {
+  createBrowserRouter,
+  createRoutesFromElements,
+  Navigate,
+  Route,
+  RouterProvider,
+} from 'react-router-dom';
 import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n from '@/i18n/index.js';
 import { pushToast } from '@/lib/toast.js';
@@ -31,6 +37,8 @@ const PeopleStudentsPage = lazy(() => import('@/pages/PeopleStudentsPage.jsx'));
 const PeopleTeamPage = lazy(() => import('@/pages/PeopleTeamPage.jsx'));
 const SetupPage = lazy(() => import('@/pages/SetupPage.jsx'));
 const TeachingPage = lazy(() => import('@/pages/TeachingPage.jsx'));
+const MarksPage = lazy(() => import('@/pages/MarksPage.jsx'));
+const AttendancePage = lazy(() => import('@/pages/AttendancePage.jsx'));
 
 // Pages for anyone who can read the college's training data (trainer, TPO, admin).
 // What a page lets them change is decided inside it, by training:write / :complete.
@@ -96,130 +104,151 @@ function RootRoute() {
   return <LandingPage />;
 }
 
+// A data router, because only that can stop a navigation (useUnsavedGuard).
+const router = createBrowserRouter(
+  createRoutesFromElements(
+    <>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route
+        path="/select-college"
+        element={
+          <RequireAuth>
+            <SelectCollegePage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/no-access"
+        element={
+          <RequireAuth>
+            <NoAccessPage />
+          </RequireAuth>
+        }
+      />
+      <Route path="/" element={<RootRoute />} />
+
+      <Route
+        element={
+          <RequireAuth>
+            <PortalShell />
+          </RequireAuth>
+        }
+      >
+        {STAFF_PAGES.map(({ path, Page }) => (
+          <Route
+            key={path}
+            path={path}
+            element={
+              <RequireAccess permission="training:read">
+                <Page />
+              </RequireAccess>
+            }
+          />
+        ))}
+        <Route
+          path="/marks"
+          element={
+            <RequireAccess permission="grades:read">
+              <MarksPage />
+            </RequireAccess>
+          }
+        />
+        <Route
+          path="/attendance"
+          element={
+            <RequireAccess permission="attendance:read">
+              <AttendancePage />
+            </RequireAccess>
+          }
+        />
+        {/* what a person may change is decided inside: students:write, roles:write */}
+        <Route
+          path="/people/students"
+          element={
+            <RequireAccess permission="students:read">
+              <PeopleStudentsPage />
+            </RequireAccess>
+          }
+        />
+        <Route
+          path="/people/team"
+          element={
+            <RequireAccess permission="roles:read">
+              <PeopleTeamPage />
+            </RequireAccess>
+          }
+        />
+        <Route
+          path="/setup"
+          element={
+            <RequireAccess permission="tenant:admin">
+              <SetupPage />
+            </RequireAccess>
+          }
+        />
+        <Route
+          path="/teaching"
+          element={
+            <RequireAccess permission="tenant:admin">
+              <TeachingPage />
+            </RequireAccess>
+          }
+        />
+        <Route
+          path="/me/progress"
+          element={
+            <RequireAccess permission="self:training:read">
+              <MyProgressPage />
+            </RequireAccess>
+          }
+        />
+        <Route
+          path="/me/roadmap"
+          element={
+            <RequireAccess permission="self:training:read">
+              <MyRoadmapPage />
+            </RequireAccess>
+          }
+        />
+        <Route
+          path="/me/leaderboard"
+          element={
+            <RequireAccess permission="self:training:read">
+              <LeaderboardPage />
+            </RequireAccess>
+          }
+        />
+        <Route
+          path="/outcomes"
+          element={
+            <RequireAccess superAdmin>
+              <OutcomesPage />
+            </RequireAccess>
+          }
+        />
+        <Route
+          path="/enquiries"
+          element={
+            <RequireAccess superAdmin>
+              <EnquiriesPage />
+            </RequireAccess>
+          }
+        />
+      </Route>
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </>
+  )
+);
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <Toaster />
       <AuthProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-            <Route path="/reset-password" element={<ResetPasswordPage />} />
-            <Route
-              path="/select-college"
-              element={
-                <RequireAuth>
-                  <SelectCollegePage />
-                </RequireAuth>
-              }
-            />
-            <Route
-              path="/no-access"
-              element={
-                <RequireAuth>
-                  <NoAccessPage />
-                </RequireAuth>
-              }
-            />
-            <Route path="/" element={<RootRoute />} />
-
-            <Route
-              element={
-                <RequireAuth>
-                  <PortalShell />
-                </RequireAuth>
-              }
-            >
-              {STAFF_PAGES.map(({ path, Page }) => (
-                <Route
-                  key={path}
-                  path={path}
-                  element={
-                    <RequireAccess permission="training:read">
-                      <Page />
-                    </RequireAccess>
-                  }
-                />
-              ))}
-              {/* what a person may change is decided inside: students:write, roles:write */}
-              <Route
-                path="/people/students"
-                element={
-                  <RequireAccess permission="students:read">
-                    <PeopleStudentsPage />
-                  </RequireAccess>
-                }
-              />
-              <Route
-                path="/people/team"
-                element={
-                  <RequireAccess permission="roles:read">
-                    <PeopleTeamPage />
-                  </RequireAccess>
-                }
-              />
-              <Route
-                path="/setup"
-                element={
-                  <RequireAccess permission="tenant:admin">
-                    <SetupPage />
-                  </RequireAccess>
-                }
-              />
-              <Route
-                path="/teaching"
-                element={
-                  <RequireAccess permission="tenant:admin">
-                    <TeachingPage />
-                  </RequireAccess>
-                }
-              />
-              <Route
-                path="/me/progress"
-                element={
-                  <RequireAccess permission="self:training:read">
-                    <MyProgressPage />
-                  </RequireAccess>
-                }
-              />
-              <Route
-                path="/me/roadmap"
-                element={
-                  <RequireAccess permission="self:training:read">
-                    <MyRoadmapPage />
-                  </RequireAccess>
-                }
-              />
-              <Route
-                path="/me/leaderboard"
-                element={
-                  <RequireAccess permission="self:training:read">
-                    <LeaderboardPage />
-                  </RequireAccess>
-                }
-              />
-              <Route
-                path="/outcomes"
-                element={
-                  <RequireAccess superAdmin>
-                    <OutcomesPage />
-                  </RequireAccess>
-                }
-              />
-              <Route
-                path="/enquiries"
-                element={
-                  <RequireAccess superAdmin>
-                    <EnquiriesPage />
-                  </RequireAccess>
-                }
-              />
-            </Route>
-
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
+        <RouterProvider router={router} />
       </AuthProvider>
     </QueryClientProvider>
   );

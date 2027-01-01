@@ -66,7 +66,8 @@ test('Hindi is actually translated (Devanagari, or a deliberate brand/symbol)', 
 
 test('every literal t("…") key used in the source exists', () => {
   const used = [...source.matchAll(/\bt\(\s*'([^']+)'/g)].map((m) => m[1]);
-  const missing = [...new Set(used)].filter((k) => !(k in enFlat));
+  // A counted string has only its plural forms, e.g. sentAll_one and sentAll_other.
+  const missing = [...new Set(used)].filter((k) => !(k in enFlat) && !(`${k}_other` in enFlat));
   expect(missing).toEqual([]);
 });
 

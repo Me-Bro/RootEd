@@ -11,6 +11,7 @@ import {
   updateEmployerSchema,
   createPlacementSchema,
   movePlacementSchema,
+  placementTermSchema,
   placementQuerySchema,
   consentSchema,
   completionSchema,
@@ -29,6 +30,8 @@ import { Employer } from '../models/Employer.js';
 import { PlacementApplication } from '../models/PlacementApplication.js';
 import { Student } from '../models/Student.js';
 import { Enrollment } from '../models/Enrollment.js';
+import { User } from '../models/User.js';
+import { setPlacementConsent, studentsWithLogin } from '../services/placementConsent.service.js';
 import { auditLog } from '../services/audit.service.js';
 import { notifyStudents } from '../services/notification.service.js';
 import { logger } from '../utils/logger.js';
@@ -38,6 +41,7 @@ import {
   getBatchRoster,
   getBatchEnrollments,
 } from '../services/training.service.js';
+import { isLate } from '../utils/assignmentDue.js';
 import { buildSubmissionUpdate } from '../utils/trainingSubmission.js';
 import { getBatchMetrics } from '../services/trainingMetrics.service.js';
 import { buildReportContent, renderReportPdf } from '../services/trainingReport.service.js';
@@ -222,10 +226,10 @@ router.get(
       const byStudent = new Map(submissions.map((s) => [String(s.studentId), s]));
 
       res.json(
-        roster.map((student) => ({
-          student,
-          submission: byStudent.get(String(student._id)) ?? null,
-        }))
+        roster.map((student) => {
+          const submission = byStudent.get(String(student._id)) ?? null;
+          return { student, submission, late: isLate(assignment, submission, req.tenant.timezone) };
+        })
       );
     } catch (err) {
       next(err);
@@ -258,11 +262,15 @@ router.put(
         actorId: req.user.sub,
       });
 
+      // Only onto the hand-in the trainer was looking at. If the student has changed it since,
+      // nothing matches and the insert meets the unique index.
       const submission = await Submission.findOneAndUpdate(
-        { tenantId, assignmentId: id, studentId },
+        { tenantId, assignmentId: id, studentId, handedInAt: req.body.handedInAt ?? null },
         { $set: update },
         { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
-      );
+      ).catch((err) => {
+        throw conflictAs409(err, 'The student has changed this work. Reload to see the latest.');
+      });
 
       await audit(
         req,
@@ -431,7 +439,7 @@ router.get('/placements', requirePermission('training:read'), async (req, res, n
     const [students, employers] = await Promise.all([
       Student.find(
         { tenantId, _id: { $in: applications.map((a) => a.studentId) } },
-        'firstName lastName admissionNo'
+        'firstName lastName admissionNo placementConsent.granted'
       ).lean(),
       Employer.find(
         { tenantId, _id: { $in: applications.map((a) => a.employerId) } },
@@ -462,11 +470,18 @@ router.post(
       const tenantId = req.tenant._id;
       const { studentId, employerId } = req.body;
       const [student, employer] = await Promise.all([
-        Student.exists({ _id: studentId, tenantId }),
+        Student.findOne({ _id: studentId, tenantId }, 'placementConsent').lean(),
         Employer.exists({ _id: employerId, tenantId }),
       ]);
+      await assertRefs(tenantId, { termId: req.body.termId });
       if (!student) throw new AppError('Student not found', 404);
       if (!employer) throw new AppError('Employer not found', 404);
+      if (!student.placementConsent?.granted) {
+        throw new AppError(
+          'This student has not agreed to share their details with employers',
+          409
+        );
+      }
 
       const application = await PlacementApplication.create({
         ...req.body,
@@ -523,34 +538,49 @@ router.patch(
   }
 );
 
+// Which programme run an application belongs to. Older applications have none, and are in no
+// batch report until someone who knows says which run they were for.
+router.put(
+  '/placements/:id/term',
+  requirePermission('training:write'),
+  validate(placementTermSchema),
+  async (req, res, next) => {
+    try {
+      const tenantId = req.tenant._id;
+      const { termId } = req.body;
+      await assertRefs(tenantId, { termId });
+      const before = await PlacementApplication.findOneAndUpdate(
+        { _id: req.params.id, tenantId },
+        { $set: { termId } }
+      ).lean();
+      if (!before) throw new AppError('Not found', 404);
+      await audit(
+        req,
+        'training.placement.term',
+        { model: 'PlacementApplication', id: before._id },
+        { before: { termId: before.termId ?? null }, after: { termId } }
+      );
+      res.json({ ...before, termId });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 router.put(
   '/students/:id/consent',
   requirePermission('training:write'),
   validate(consentSchema),
   async (req, res, next) => {
     try {
-      const student = await Student.findOneAndUpdate(
-        { _id: req.params.id, tenantId: req.tenant._id },
-        {
-          $set: {
-            placementConsent: {
-              granted: req.body.granted,
-              at: new Date(),
-              recordedBy: req.user.sub,
-            },
-          },
-        },
-        { new: true, projection: 'placementConsent' }
-      );
-      if (!student) throw new AppError('Not found', 404);
-
-      await audit(
-        req,
-        'training.consent.set',
-        { model: 'Student', id: student._id },
-        { after: { granted: req.body.granted } }
-      );
-      res.json({ _id: student._id, placementConsent: student.placementConsent });
+      const placementConsent = await setPlacementConsent(req.tenant._id, {
+        studentId: req.params.id,
+        granted: req.body.granted,
+        source: 'staff',
+        actorId: req.user.sub,
+        ip: req.ip,
+      });
+      res.json({ _id: req.params.id, placementConsent });
     } catch (err) {
       next(err);
     }
@@ -563,7 +593,28 @@ router.get('/enrollments', requirePermission('training:read'), async (req, res, 
   try {
     const { sectionId } = batchQuerySchema.parse(req.query);
     await assertRefs(req.tenant._id, { sectionId });
-    res.json(await getBatchEnrollments(req.tenant._id, sectionId));
+    const batch = await getBatchEnrollments(req.tenant._id, sectionId);
+
+    // Who recorded each consent, and who can give their own.
+    const students = batch.map((b) => b.student);
+    const staffIds = students.map((s) => s.placementConsent?.recordedBy).filter(Boolean);
+    const [withLogin, staff] = await Promise.all([
+      studentsWithLogin(students),
+      User.find({ _id: { $in: staffIds } }, 'firstName lastName').lean(),
+    ]);
+    const nameOf = new Map(
+      staff.map((u) => [String(u._id), [u.firstName, u.lastName].filter(Boolean).join(' ')])
+    );
+    res.json(
+      batch.map(({ student: { userId: _userId, ...student }, ...row }) => ({
+        ...row,
+        student: {
+          ...student,
+          hasLogin: withLogin.has(String(student._id)),
+          consentRecordedBy: nameOf.get(String(student.placementConsent?.recordedBy)) || null,
+        },
+      }))
+    );
   } catch (err) {
     next(err);
   }
@@ -649,7 +700,7 @@ router.put(
 router.get('/metrics', requirePermission('training:read'), async (req, res, next) => {
   try {
     const query = batchTermQuerySchema.parse(req.query);
-    const { term, metrics } = await getBatchMetrics(req.tenant._id, query);
+    const { term, metrics } = await getBatchMetrics(req.tenant, query);
     res.json({ ...query, term, metrics });
   } catch (err) {
     next(err);
@@ -659,7 +710,7 @@ router.get('/metrics', requirePermission('training:read'), async (req, res, next
 router.get('/readiness', requirePermission('training:read'), async (req, res, next) => {
   try {
     const query = batchTermQuerySchema.parse(req.query);
-    const { term, rows } = await getBatchMetrics(req.tenant._id, query);
+    const { term, rows } = await getBatchMetrics(req.tenant, query);
     res.json({ ...query, term, rows });
   } catch (err) {
     next(err);
@@ -671,7 +722,7 @@ router.get('/report.pdf', requirePermission('training:read'), async (req, res, n
     const tenantId = req.tenant._id;
     const query = batchTermQuerySchema.parse(req.query);
     const [{ term, metrics }, section] = await Promise.all([
-      getBatchMetrics(tenantId, query),
+      getBatchMetrics(req.tenant, query),
       Section.findOne({ _id: query.sectionId, tenantId }).populate('classId', 'name').lean(),
     ]);
 

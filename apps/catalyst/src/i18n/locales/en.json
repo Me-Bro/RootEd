@@ -3,7 +3,9 @@
     "brand": "RR Cloud Career Catalyst",
     "tagline": "Training and placement progress for your college",
     "language": "Language",
-    "skipToContent": "Skip to content"
+    "skipToContent": "Skip to content",
+    "newEnquiries_one": "{{count}} new",
+    "newEnquiries_other": "{{count}} new"
   },
   "toast": {
     "saved": "Saved"
@@ -40,7 +42,8 @@
       "title": "This page hit a problem",
       "description": "Reload to try again. If it keeps happening, tell your trainer.",
       "reload": "Reload"
-    }
+    },
+    "unsaved": "You have changes that are not saved. Leave without saving?"
   },
   "auth": {
     "signIn": "Sign in",
@@ -100,7 +103,9 @@
     "students": "Students",
     "team": "Team",
     "setup": "Setup",
-    "teaching": "Teaching"
+    "teaching": "Teaching",
+    "attendance": "Attendance",
+    "marks": "Marks"
   },
   "noAccess": {
     "title": "Nothing to open yet",
@@ -185,7 +190,14 @@
       "feedback": "Feedback",
       "feedbackFor": "Feedback for {{name}}",
       "saveFor": "Save result for {{name}}",
-      "saved": "Saved"
+      "saved": "Saved",
+      "descriptionLabel": "What to do (optional)",
+      "awaitingOnly": "Awaiting review only",
+      "noneAwaiting": "Nothing is awaiting review",
+      "handedInAt": "Handed in {{when}}",
+      "late": "Late",
+      "changed": "The student changed this work after you opened it, so nothing was saved.",
+      "reload": "Load the latest version"
     },
     "projects": {
       "title": "Projects",
@@ -226,9 +238,23 @@
       "moveFor": "Move {{name}} to",
       "moveButtonFor": "Move {{name}}",
       "consent": "Consent to share details with employers",
-      "consentHint": "Record that the student has agreed. Nothing is shared automatically.",
+      "consentHint": "Students with a login agree for themselves on My progress. Record it here only for a student without one. You can withdraw it for anyone.",
       "none": "No applications yet",
-      "noneHint": "Applications appear here once students are matched with employers."
+      "noneHint": "Applications appear here once students are matched with employers.",
+      "noRun": "No programme run",
+      "noRunHint": "These applications are not counted in any batch report until you choose the run they were made in.",
+      "runFor": "Programme run for {{name}}",
+      "assignRun": "Assign run",
+      "assignRunFor": "Assign run for {{name}}",
+      "noConsentOption": "{{name}} (no consent)",
+      "needsConsent": "{{name}} has not agreed to share their details with employers, so cannot be put forward yet.",
+      "consentWithdrawn": "Consent withdrawn",
+      "consentAskStudent": "Not decided yet. The student agrees on My progress.",
+      "consentByStudent": "Agreed by the student on {{date}}",
+      "withdrawnByStudent": "Withdrawn by the student on {{date}}",
+      "consentByStaff": "Recorded by {{name}} on {{date}}",
+      "withdrawnByStaff": "Withdrawn by {{name}} on {{date}}",
+      "staff": "staff"
     },
     "readiness": {
       "admissionNo": "Admission no.",
@@ -285,7 +311,7 @@
     "attendance": "Attendance",
     "attendanceHint": "{{present}} days present, {{absent}} absent",
     "assignments": "Assignments",
-    "assignmentsHint": "Marks earned on reviewed work, out of all marks on offer",
+    "assignmentsHint": "Marks earned, out of work that is reviewed or overdue",
     "finalScore": "Final score",
     "improvement": "Improvement",
     "marksGained": "+{{count}} marks",
@@ -314,7 +340,48 @@
     "milestoneOpen": "To do",
     "placementTitle": "Placement",
     "noPlacements": "No applications yet.",
-    "placementDisclaimer": "Placement assistance is provided within the agreed scope. Employment is not guaranteed."
+    "placementDisclaimer": "Placement assistance is provided within the agreed scope. Employment is not guaranteed.",
+    "handIn": {
+      "start": "Hand in",
+      "startFor": "Hand in {{title}}",
+      "change": "Change",
+      "changeFor": "Change your work for {{title}}",
+      "formFor": "Your work for {{title}}",
+      "link": "Link to your work",
+      "linkHint": "A link starting with http:// or https://",
+      "text": "Your answer",
+      "hint": "Add a link, an answer, or both. You can change it until your trainer has reviewed it.",
+      "submit": "Hand in work",
+      "reopened": "Your trainer reopened this. Change it and hand it in again."
+    },
+    "consent": {
+      "title": "Sharing your details with employers",
+      "what": {
+        "label": "What is shared",
+        "text": "Your name, contact details, course, and your marks and project results from this programme."
+      },
+      "who": {
+        "label": "With whom",
+        "text": "Employers your college puts you forward to for a job or internship."
+      },
+      "why": {
+        "label": "Why",
+        "text": "So they can consider you for a role. Nothing is shared if you do not agree, and your training is not affected."
+      },
+      "withdraw": {
+        "label": "Changing your mind",
+        "text": "You can withdraw at any time on this page. Your college is then told not to share your details again. Details an employer already has are not recalled."
+      },
+      "state": {
+        "undecided": "You have not decided. Your details are not to be shared.",
+        "agreed": "You agreed on {{date}}.",
+        "recordedByStaff": "Your consent was recorded by your college on {{date}}.",
+        "withdrawn": "Consent withdrawn on {{date}}. Your college is told: do not share your details."
+      },
+      "agreeButton": "I agree",
+      "withdrawButton": "Withdraw consent",
+      "confirmWithdraw": "Yes, withdraw"
+    }
   },
   "outcomes": {
     "title": "Outcomes",
@@ -778,7 +845,7 @@
   },
   "setup": {
     "title": "Setup",
-    "description": "Create the programme runs and modules your batches work with.",
+    "description": "Create the programme runs, modules and batches your college works with.",
     "name": "Name",
     "code": "Code",
     "startDate": "Starts",
@@ -819,7 +886,7 @@
       },
       "batches": {
         "title": "Create a batch",
-        "hint": "Add a class and a batch in the RootEd web app, under Classes & Sections."
+        "hint": "Add a programme and a batch inside it, under Setup."
       },
       "teaching": {
         "title": "Assign teachers to modules",
@@ -830,6 +897,63 @@
         "hint": "Add or import them under Students."
       },
       "open": "Open"
+    },
+    "batches": {
+      "title": "Programmes and batches",
+      "hint": "A programme is what you teach, such as \"Career Ready\". A batch is one group of students in it.",
+      "programmeName": "Programme name",
+      "addProgramme": "Add programme",
+      "batchNameIn": "Batch name in {{programme}}",
+      "addBatch": "Add batch",
+      "rename": "Rename",
+      "renameFor": "Rename {{name}}",
+      "newNameFor": "New name for {{name}}",
+      "none": "No programmes yet",
+      "noBatches": "No batches yet"
     }
+  },
+  "attendance": {
+    "title": "Attendance",
+    "description": "Mark who came, one record per student per day.",
+    "date": "Date",
+    "notStarted": "This programme run has not started yet",
+    "unmarked": "{{count}} of {{total}} not marked",
+    "markAll": "Mark all present",
+    "save": "Save attendance",
+    "moduleWise": "Some attendance for this date was recorded module by module. It also counts in the percentage and is not changed here.",
+    "elsewhere": "Already marked in another batch for this date",
+    "status": {
+      "present": "Present",
+      "absent": "Absent",
+      "late": "Late",
+      "excused": "Excused"
+    }
+  },
+  "marks": {
+    "title": "Marks",
+    "description": "Record baseline, final and mock interview marks. Every score is out of 100.",
+    "module": "Module",
+    "type": "Type",
+    "score": "Score (out of 100)",
+    "remark": "Remark",
+    "scoreFor": "Score for {{name}}",
+    "remarkFor": "Remark for {{name}}",
+    "save": "Save marks",
+    "saveFirst": "Save your changes before publishing.",
+    "emptySaved": "The saved mark stays. To delete it, use Remove.",
+    "remarkNeedsScore": "Add a score to save this remark.",
+    "published": "Published",
+    "notPublished": "Not published",
+    "publishHint": "Publishing shows these marks to the students and stops editing until you unpublish.",
+    "publishedHint": "Students can see these marks. To change them, unpublish first.",
+    "publish": "Publish",
+    "unpublish": "Unpublish",
+    "publishUnscored_one": "Publish with {{count}} student not scored",
+    "publishUnscored_other": "Publish with {{count}} students not scored",
+    "lockedOnSave": "These marks were published, so nothing was saved. What you typed is still here. Unpublish them, then save again.",
+    "remove": "Remove",
+    "removeFor": "Remove the mark of {{name}}",
+    "confirmRemove": "Remove mark",
+    "confirmRemoveFor": "Confirm removing the mark of {{name}}"
   }
 }

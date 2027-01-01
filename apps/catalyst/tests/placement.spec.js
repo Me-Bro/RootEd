@@ -34,6 +34,17 @@ test.describe('trainer tracks placement', () => {
 
   test('adds an application and moves it forward one stage at a time', async ({ page }) => {
     await page.goto('/placement');
+    // Nobody can be put forward before they have agreed to it. Student6 has no login, so staff
+    // record it.
+    const add = page.getByRole('button', { name: 'Add application' });
+    await page.getByLabel('Student', { exact: true }).selectOption({
+      label: 'Student6 Test (no consent)',
+    });
+    await page.getByLabel('Role').fill('QA Intern');
+    await expect(add).toBeDisabled();
+    await expect(page.getByText('Student6 Test has not agreed')).toBeVisible();
+    await page.getByRole('checkbox', { name: 'Student6 Test' }).click();
+    await expect(add).toBeEnabled();
     await page.getByLabel('Student', { exact: true }).selectOption({ label: 'Student6 Test' });
     await page
       .getByLabel('Employer', { exact: true })
@@ -78,6 +89,43 @@ test.describe('trainer tracks placement', () => {
     await page.reload();
     await expect(page.getByRole('checkbox', { name: 'Student2 Test' })).toBeChecked();
   });
+});
+
+test('a student withdraws and agrees again; staff see it and cannot agree for them (AC8)', async ({
+  browser,
+}) => {
+  const open = async (state, url) => {
+    const page = await (await browser.newContext({ storageState: state })).newPage();
+    await page.goto(url);
+    return page;
+  };
+  const student = await open(AUTH_STATES.student, '/me/progress');
+  const card = student.getByTestId('consent-card');
+  const state = student.getByTestId('consent-state');
+  await expect(state).toContainText('recorded by your college'); // the seed's, by a trainer
+  await card.getByRole('button', { name: 'Withdraw consent' }).click();
+  await card.getByRole('button', { name: 'Yes, withdraw' }).click();
+  await expect(state).toContainText('do not share');
+
+  const staff = await open(AUTH_STATES.teacher, '/placement');
+  const box = staff.getByRole('checkbox', { name: 'Student1 Test' });
+  await expect(box).not.toBeChecked();
+  await expect(box).toBeDisabled();
+  await expect(staff.getByText(/^Withdrawn by the student on/)).toBeVisible();
+  await expect(staff.getByTestId('application-2025-TEST-001-Junior Developer')).toContainText(
+    'Consent withdrawn'
+  );
+
+  const admin = await open(AUTH_STATES.tenant_admin, '/dashboard');
+  await admin.getByRole('button', { name: /notification/i }).click();
+  await expect(admin.getByText('Placement consent withdrawn').first()).toBeVisible();
+
+  await card.getByRole('button', { name: 'I agree' }).click();
+  await expect(state).toContainText('You agreed on');
+  await staff.reload();
+  await expect(box).toBeChecked();
+  await expect(staff.getByText(/^Agreed by the student on/)).toBeVisible();
+  for (const page of [student, staff, admin]) await page.context().close();
 });
 
 test.describe('the TPO can look but not change', () => {

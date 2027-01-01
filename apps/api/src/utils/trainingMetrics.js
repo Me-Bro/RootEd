@@ -1,10 +1,12 @@
 import { TRAINING_TARGETS, READINESS_WEIGHTS } from '@rooted/shared/constants';
+import { isPastDue } from './assignmentDue.js';
 
 /**
  * Batch metrics and per-student rows for the training module.
  *
  * Pure: every function takes plain arrays and returns plain data, so each
- * figure can be checked by hand without a database. The service layer
+ * figure can be checked by hand without a database, the clock included: the caller
+ * passes `now` and the college's `timezone`. The service layer
  * (services/trainingMetrics.service.js) loads the arrays.
  *
  * A figure with nothing to measure is `null`, never 0 and never NaN: "no
@@ -112,6 +114,34 @@ function computeReadiness(components, weights) {
   };
 }
 
+/**
+ * One student's assignment score, over the work that can be judged today:
+ *   reviewed                     counts, with its score (even before the due date)
+ *   handed in, awaiting review   left out: the trainer has not judged it yet
+ *   reopened by the trainer       left out until it is reviewed again
+ *   nothing handed in, not due   left out
+ *   nothing handed in, overdue   counts as 0
+ * Nothing to judge yet is null, never 0.
+ */
+function assignmentsPercent(assignments, submissionByAssignment, { now, timezone }) {
+  let earned = 0;
+  let offered = 0;
+  for (const a of assignments) {
+    const s = submissionByAssignment.get(String(a._id));
+    if (s?.status === 'reviewed' && s.score !== null && s.score !== undefined) {
+      earned += s.score;
+      offered += a.maxScore;
+    } else if (
+      (s?.status ?? 'pending') === 'pending' &&
+      !s?.handedInAt &&
+      isPastDue(a.dueDate, now, timezone)
+    ) {
+      offered += a.maxScore;
+    }
+  }
+  return pct(earned, offered);
+}
+
 export function computeBatch({
   members,
   attendance,
@@ -122,15 +152,14 @@ export function computeBatch({
   placements,
   weights = READINESS_WEIGHTS,
   targets = TRAINING_TARGETS,
+  now = new Date(),
+  timezone,
 }) {
   const attendanceByStudent = attendanceCounts(attendance);
   const gradesByStudent = group(grades, (g) => g.studentId);
   const submissionsByStudent = group(submissions, (s) => s.studentId);
   const placementsByStudent = group(placements, (p) => p.studentId);
   const improvement = computeImprovement(grades);
-
-  const assignmentIds = new Set(assignments.map((a) => String(a._id)));
-  const totalMarks = assignments.reduce((sum, a) => sum + a.maxScore, 0);
 
   const rows = members.map(({ studentId, status }) => {
     const id = String(studentId);
@@ -140,18 +169,17 @@ export function computeBatch({
     const finalScores = scoresOf('final');
     const mockScores = scoresOf('mock_interview');
 
-    const earned = (submissionsByStudent.get(id) ?? [])
-      .filter((s) => assignmentIds.has(String(s.assignmentId)))
-      .filter((s) => s.status === 'reviewed' && s.score !== null && s.score !== undefined)
-      .reduce((sum, s) => sum + s.score, 0);
-
     const reviewed = projects
       .filter((p) => p.memberIds.map(String).includes(id))
       .filter((p) => p.reviewScore !== null && p.reviewScore !== undefined)
       .map((p) => p.reviewScore);
 
     const attendancePct = counts ? attendancePercent(counts) : null;
-    const assignmentsPct = totalMarks > 0 ? pct(earned, totalMarks) : null;
+    const assignmentsPct = assignmentsPercent(
+      assignments,
+      new Map((submissionsByStudent.get(id) ?? []).map((s) => [String(s.assignmentId), s])),
+      { now, timezone }
+    );
     const finalAvg = finalScores.length ? round1(mean(finalScores)) : null;
     const projectScore = reviewed.length ? round1(mean(reviewed)) : null;
     const mockScore = mockScores.length ? round1(mean(mockScores)) : null;

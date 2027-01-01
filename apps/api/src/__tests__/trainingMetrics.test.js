@@ -65,13 +65,14 @@ const grades = [
   g(B, 's3', 'mock_interview', 60),
 ];
 
-// Two assignments of 10 marks each (20 in total).
+// Two assignments of 10 marks each, both overdue on the day measured (NOW).
 //   A reviewed 8 + 6 → 14/20 = 70%
-//   B reviewed 10, second only submitted → 10/20 = 50%
-//   C, E nothing recorded → 0%
+//   B reviewed 10, second awaiting review so not counted → 10/10 = 100%
+//   C, E nothing handed in, overdue → 0/20 = 0%
+const NOW = new Date('2026-11-01T06:00:00Z');
 const assignments = [
-  { _id: 'x1', maxScore: 10 },
-  { _id: 'x2', maxScore: 10 },
+  { _id: 'x1', maxScore: 10, dueDate: new Date('2026-09-10') },
+  { _id: 'x2', maxScore: 10, dueDate: new Date('2026-09-20') },
 ];
 const submissions = [
   { assignmentId: 'x1', studentId: A, status: 'reviewed', score: 8 },
@@ -117,7 +118,17 @@ const placements = [
   { studentId: E, stage: 'rejected', appliedAt: d('2026-08-05'), closedAt: d('2026-08-18') },
 ];
 
-const input = { members, attendance, grades, assignments, submissions, projects, placements };
+const input = {
+  members,
+  attendance,
+  grades,
+  assignments,
+  submissions,
+  projects,
+  placements,
+  now: NOW,
+  timezone: 'Asia/Kolkata',
+};
 const { metrics, rows } = computeBatch(input);
 const row = (id) => rows.find((r) => r.studentId === id);
 
@@ -173,10 +184,60 @@ describe('per-student rows', () => {
     expect(row(E).attendancePct).toBeNull();
   });
 
-  test('assignment percent is reviewed marks over all marks on offer', () => {
+  test('assignment percent is reviewed marks over the marks that can be judged today', () => {
     expect(row(A).assignmentsPct).toBe(70);
-    expect(row(B).assignmentsPct).toBe(50);
+    expect(row(B).assignmentsPct).toBe(100);
     expect(row(C).assignmentsPct).toBe(0);
+  });
+
+  const scoreOne = (assignmentList, submissionList, now = NOW) =>
+    computeBatch({
+      ...input,
+      members: [{ studentId: A, status: 'active' }],
+      attendance: [],
+      grades: [],
+      projects: [],
+      assignments: assignmentList,
+      submissions: submissionList.map((s) => ({ studentId: A, ...s })),
+      now,
+    }).rows[0];
+  const due = (_id, dueDate) => ({ _id, maxScore: 10, dueDate: new Date(dueDate) });
+
+  test('reviewed 8, awaiting review, not due and missed give 8 of 20 = 40% (AC5)', () => {
+    const r = scoreOne(
+      [
+        due('reviewed', '2026-10-01'),
+        due('waiting', '2026-10-01'),
+        due('future', '2026-12-01'),
+        due('missed', '2026-10-01'),
+      ],
+      [
+        { assignmentId: 'reviewed', status: 'reviewed', score: 8 },
+        { assignmentId: 'waiting', status: 'submitted', score: null },
+      ]
+    );
+    expect(r.assignmentsPct).toBe(40);
+  });
+
+  test('work reviewed before its due date already counts', () => {
+    const r = scoreOne(
+      [due('early', '2026-12-01')],
+      [{ assignmentId: 'early', status: 'reviewed', score: 9 }]
+    );
+    expect(r.assignmentsPct).toBe(90);
+  });
+
+  test('only future work is null, and readiness leaves it out (AC6)', () => {
+    const r = scoreOne([due('future', '2026-12-01')], []);
+    expect(r.assignmentsPct).toBeNull();
+    expect(r.readiness.score).toBeNull();
+  });
+
+  test('work is due until the day ends in the college’s timezone', () => {
+    const list = [due('x', '2026-11-01')];
+    // 18:29 UTC is 23:59 in India on the due day; a minute later it is the next day.
+    expect(scoreOne(list, [], new Date('2026-11-01T18:29:00Z')).assignmentsPct).toBeNull();
+    expect(scoreOne(list, [], new Date('2026-11-01T18:30:00Z')).assignmentsPct).toBe(0);
   });
 
   test('delta is null when there is no baseline (EH2)', () => {

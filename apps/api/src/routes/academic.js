@@ -6,6 +6,7 @@ import { parse } from 'csv-parse/sync';
 import { Queue } from 'bullmq';
 import { rateLimit } from 'express-rate-limit';
 import {
+  batchNameSchema,
   markAttendanceSchema,
   attendanceQuerySchema,
   attendanceReportQuerySchema,
@@ -56,6 +57,7 @@ import {
 } from '../middleware/requirePermission.js';
 import { rejectSeatsOrg } from '../middleware/requireSeatsOrg.js';
 import { rejectSectionWrite } from '../middleware/requireCoachingOrg.js';
+import { AppError } from '../middleware/errorHandler.js';
 import { validate } from '../middleware/validate.js';
 import { redis } from '../config/redis.js';
 import { withCache, invalidateCache } from '../utils/cache.js';
@@ -85,7 +87,7 @@ import { StaffMember } from '../models/StaffMember.js';
 import { Timetable } from '../models/Timetable.js';
 import { Assignment } from '../models/Assignment.js';
 import { SubjectTeacher } from '../models/SubjectTeacher.js';
-import { assertRefs } from '../services/training.service.js';
+import { assertAllRefs, assertRefs } from '../services/training.service.js';
 import { assertTeacher, ensureAssignments } from '../services/subjectTeacher.service.js';
 import { logger } from '../utils/logger.js';
 import { encryptField, decryptField } from '../utils/fieldEncryption.js';
@@ -222,9 +224,12 @@ router.get('/terms', requirePermission('students:read'), async (req, res, next) 
 
 router.patch('/terms/:id', requirePermission('tenant:admin'), async (req, res, next) => {
   try {
+    // Named fields only: the whole body would let a caller write tenantId.
+    const { name, startDate, endDate, academicYearId } = req.body;
+    await assertRefs(req.tenant._id, { academicYearId });
     const term = await Term.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenant._id },
-      { $set: req.body },
+      { $set: { name, startDate, endDate, academicYearId } },
       { new: true }
     );
     if (!term) return res.status(404).json({ error: 'Not found' });
@@ -239,6 +244,11 @@ router.patch('/terms/:id', requirePermission('tenant:admin'), async (req, res, n
 // The coaching batch fields present in a request body (a key left out is untouched, a null
 // clears it); anything else in the body is not a batch field and is dropped.
 const BATCH_FIELD_KEYS = ['startDate', 'endDate', 'capacity', 'mode', 'target'];
+// Left to the error handler, a section clash names its index's first field: classId.
+const nameTaken = (err) =>
+  err?.code === 11000 && err.keyPattern?.name
+    ? new AppError('This name is already in use. Choose another.', 409)
+    : err;
 const pickBatchFields = (body) =>
   Object.fromEntries(BATCH_FIELD_KEYS.filter((k) => k in body).map((k) => [k, body[k]]));
 
@@ -260,10 +270,14 @@ router.post('/classes', requirePermission('tenant:admin'), async (req, res, next
       const { cls, section } = await createBatch(req.tenant._id, { name, ...attributes });
       return res.status(201).json({ ...cls.toObject(), section });
     }
-    const cls = await Class.create({ tenantId: req.tenant._id, name, gradeLevel });
+    const cls = await Class.create({
+      tenantId: req.tenant._id,
+      name: batchNameSchema.parse(name),
+      gradeLevel,
+    });
     res.status(201).json(cls);
   } catch (err) {
-    next(err);
+    next(nameTaken(err));
   }
 });
 
@@ -337,13 +351,13 @@ router.patch('/classes/:id', requirePermission('tenant:admin'), async (req, res,
     }
     const cls = await Class.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenant._id },
-      { $set: { name, gradeLevel } },
+      { $set: { name: batchNameSchema.optional().parse(name), gradeLevel } },
       { new: true }
     );
     if (!cls) return res.status(404).json({ error: 'Not found' });
     res.json(cls);
   } catch (err) {
-    next(err);
+    next(nameTaken(err));
   }
 });
 
@@ -365,16 +379,17 @@ router.post(
         startTime: req.body.startTime,
         endTime: req.body.endTime,
       });
+      if (classId) await assertRefs(req.tenant._id, { classId });
       const section = await Section.create({
         tenantId: req.tenant._id,
         classId,
-        name,
+        name: batchNameSchema.parse(name),
         classTeacherId,
         ...times,
       });
       res.status(201).json(section);
     } catch (err) {
-      next(err);
+      next(nameTaken(err));
     }
   }
 );
@@ -392,7 +407,12 @@ router.get('/sections', requirePermission('students:read'), async (req, res, nex
 
 router.patch('/sections/:id', requirePermission('tenant:admin'), async (req, res, next) => {
   try {
-    const body = { ...req.body };
+    // Only these may change: the whole body would let a caller write tenantId or classId.
+    const body = Object.fromEntries(
+      ['name', 'classTeacherId', 'startTime', 'endTime']
+        .filter((k) => k in req.body)
+        .map((k) => [k, req.body[k]])
+    );
     if (
       hasCoachingOrg(req.tenant.orgType) &&
       ['name', 'startTime', 'endTime'].some((k) => k in body)
@@ -404,7 +424,8 @@ router.patch('/sections/:id', requirePermission('tenant:admin'), async (req, res
       // The section mirrors its batch; renaming or re-timing it here would let them drift.
       return res.status(400).json({ error: 'Edit the batch to change its name or hours.' });
     }
-    // Shift hours are the only section fields with a format; a null clears one.
+    if ('name' in body) body.name = batchNameSchema.parse(body.name);
+    // A null clears a shift hour.
     if ('startTime' in body || 'endTime' in body) {
       const times = sectionTimesSchema.parse({ startTime: body.startTime, endTime: body.endTime });
       for (const key of ['startTime', 'endTime']) {
@@ -425,7 +446,7 @@ router.patch('/sections/:id', requirePermission('tenant:admin'), async (req, res
     if (!section) return res.status(404).json({ error: 'Not found' });
     res.json(section);
   } catch (err) {
-    next(err);
+    next(nameTaken(err));
   }
 });
 
@@ -1824,6 +1845,10 @@ router.post(
       const tenantId = req.tenant._id;
       const markedBy = req.user.sub;
       const normalizedSubjectId = subjectId ?? null;
+      await assertAllRefs(tenantId, [
+        { sectionId, subjectId },
+        ...records.map((r) => ({ studentId: r.entityId })),
+      ]);
 
       const ops = records.map(({ entityId, status, note }) => ({
         updateOne: {
@@ -1970,7 +1995,25 @@ function lockKey({ sectionId, subjectId, termId, assessmentType }) {
 // and the CSV import route so the lock-check/letterGrade-recompute logic
 // isn't duplicated between them.
 async function buildGradeUpsertOps(tenantId, gradedBy, rows) {
-  const scopes = [...new Map(rows.map((r) => [lockKey(r), r])).values()];
+  await assertAllRefs(tenantId, rows);
+
+  // A mark is stored once per student, subject, term and type, whatever section it is sent
+  // under. So the lock that counts is also the one on the section it is already stored in:
+  // without this, naming another section would overwrite a published mark.
+  const stored = await Grade.find(
+    {
+      tenantId,
+      studentId: { $in: [...new Set(rows.map((r) => r.studentId))] },
+      subjectId: { $in: [...new Set(rows.map((r) => r.subjectId))] },
+      termId: { $in: [...new Set(rows.map((r) => r.termId))] },
+    },
+    'studentId sectionId subjectId termId assessmentType'
+  ).lean();
+  const markKey = (g) => `${g.studentId}:${g.subjectId}:${g.termId}:${g.assessmentType}`;
+  const sent = new Set(rows.map(markKey));
+  const touched = [...rows, ...stored.filter((g) => sent.has(markKey(g)))];
+
+  const scopes = [...new Map(touched.map((r) => [lockKey(r), r])).values()];
   const locks = await GradeLock.find({
     tenantId,
     $or: scopes.map(({ sectionId, subjectId, termId, assessmentType }) => ({
@@ -1982,7 +2025,7 @@ async function buildGradeUpsertOps(tenantId, gradedBy, rows) {
   }).lean();
   const lockedKeys = new Set(locks.map(lockKey));
 
-  const lockedRows = rows.filter((r) => lockedKeys.has(lockKey(r)));
+  const lockedRows = touched.filter((r) => lockedKeys.has(lockKey(r)));
   if (lockedRows.length > 0) {
     return {
       error: 'Grades are locked for one or more selected scopes',
@@ -2204,6 +2247,37 @@ router.post(
   }
 );
 
+// Takes back a mark entered by mistake. The lock that counts is the one on the section the
+// mark is stored in, not one the caller names.
+router.delete('/grades/:id', requirePermission('grades:write'), async (req, res, next) => {
+  try {
+    const tenantId = req.tenant._id;
+    const { id } = req.params;
+    const grade = mongoose.isValidObjectId(id)
+      ? await Grade.findOne({ _id: id, tenantId }).lean()
+      : null;
+    if (!grade) return res.status(404).json({ error: 'Not found' });
+
+    const { sectionId, subjectId, termId, assessmentType } = grade;
+    if (await GradeLock.exists({ tenantId, sectionId, subjectId, termId, assessmentType })) {
+      return res.status(409).json({ error: 'This mark is published. Unpublish it first.' });
+    }
+    await Grade.deleteOne({ _id: id, tenantId });
+
+    await auditLog({
+      actorId: req.user.sub,
+      tenantId: tenantId.toString(),
+      action: 'grades.delete',
+      target: { model: 'Grade', id: grade._id },
+      before: grade,
+      ip: req.ip,
+    });
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/grades/lock', requirePermission('grades:read'), async (req, res, next) => {
   try {
     const { sectionId, subjectId, termId, assessmentType } = gradeLockSchema.parse(req.query);
@@ -2229,6 +2303,7 @@ router.post(
     try {
       const { sectionId, subjectId, termId, assessmentType } = req.body;
       const tenantId = req.tenant._id;
+      await assertRefs(tenantId, { sectionId, subjectId, termId });
 
       const lock = await GradeLock.findOneAndUpdate(
         { tenantId, sectionId, subjectId, termId, assessmentType },

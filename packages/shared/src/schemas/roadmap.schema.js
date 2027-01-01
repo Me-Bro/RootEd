@@ -12,7 +12,7 @@ const title = z.string().trim().min(1).max(200).transform(unescapeText);
 
 // http(s) only: the link is rendered as an <a href>, so `javascript:` must never
 // get this far. Decoded first, because a query string's `&` arrives as `&amp;`.
-const httpUrl = z.preprocess(
+export const httpUrl = z.preprocess(
   unescapeText,
   z
     .string()

@@ -10,7 +10,10 @@ import { PlacementApplication } from '../models/PlacementApplication.js';
 import { Employer } from '../models/Employer.js';
 import { Enrollment } from '../models/Enrollment.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { currentTerm } from '@rooted/shared/utils';
 import { computeBatch, attendancePercent } from '../utils/trainingMetrics.js';
+import { isLate } from '../utils/assignmentDue.js';
+import { dayStringInTz } from '../utils/dayKey.js';
 
 const TRAINING_GRADE_TYPES = ['baseline', 'final', 'mock_interview'];
 
@@ -23,10 +26,14 @@ const TRAINING_GRADE_TYPES = ['baseline', 'final', 'mock_interview'];
  * reviewed. The same pure functions as the staff view produce the figures, so
  * a student and their trainer never see two different numbers.
  */
-export async function getStudentProgress(tenantId, { studentId, sectionId, termId }) {
+export async function getStudentProgress(tenant, { studentId, sectionId, termId }) {
+  const tenantId = tenant._id;
+  const terms = await Term.find({ tenantId }, 'name startDate endDate')
+    .sort({ startDate: 1 })
+    .lean();
   const term = termId
-    ? await Term.findOne({ _id: termId, tenantId }).lean()
-    : await Term.findOne({ tenantId }).sort({ startDate: -1 }).lean();
+    ? terms.find((t) => String(t._id) === termId)
+    : currentTerm(terms, dayStringInTz(new Date(), tenant.timezone));
   if (termId && !term) throw new AppError('Term not found', 404);
   if (!term) return { term: null };
 
@@ -93,9 +100,11 @@ export async function getStudentProgress(tenantId, { studentId, sectionId, termI
     attendance: records,
     grades: visibleGrades,
     assignments,
-    submissions: submissions.filter((s) => s.status === 'reviewed'),
+    // All of them, or work awaiting review would be scored as missing.
+    submissions,
     projects: project ? [project] : [],
     placements,
+    timezone: tenant.timezone,
   });
   const [row] = rows;
 
@@ -103,6 +112,8 @@ export async function getStudentProgress(tenantId, { studentId, sectionId, termI
   for (const r of records) if (r.status in counts) counts[r.status] += 1;
 
   return {
+    // The runs to choose from: names only.
+    terms: terms.map(({ _id, name }) => ({ _id, name })),
     term: { _id: term._id, name: term.name, startDate: term.startDate, endDate: term.endDate },
     status,
     attendance: { pct: attendancePercent(counts), ...counts },
@@ -125,9 +136,14 @@ export async function getStudentProgress(tenantId, { studentId, sectionId, termI
       return {
         _id: a._id,
         title: a.title,
+        description: a.description ?? null,
         dueDate: a.dueDate,
         maxScore: a.maxScore,
         status: s?.status ?? 'pending',
+        linkUrl: s?.linkUrl ?? null,
+        text: s?.text ?? null,
+        handedInAt: s?.handedInAt ?? null,
+        late: isLate(a, s, tenant.timezone),
         // A score the trainer has not finished reviewing is not the student's yet.
         score: reviewed ? s.score : null,
         feedback: reviewed ? (s.feedback ?? null) : null,

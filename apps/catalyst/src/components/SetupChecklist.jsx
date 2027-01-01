@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Check, Circle } from 'lucide-react';
+import { hasOneTierBatches } from '@rooted/shared/utils';
 import api from '@/lib/api.js';
 import { useAuth } from '@/contexts/useAuth.js';
 import { hasPermission } from '@/lib/access.js';
@@ -54,11 +55,15 @@ export function SetupChecklist() {
   if (!isAdmin || [terms, subjects, classes, teaching, students].some((q) => !q.isSuccess))
     return null;
 
-  // `to` is only set where the portal has a screen; creating a batch is still done in the web app.
+  // `to` is only set where the portal has a screen: /setup has no batch form for one-tier batches.
   const steps = [
     { key: 'terms', done: terms.data.length > 0, to: '/setup' },
     { key: 'subjects', done: subjects.data.length > 0, to: '/setup' },
-    { key: 'batches', done: classes.data.some((c) => c.sections?.length > 0) },
+    {
+      key: 'batches',
+      done: classes.data.some((c) => c.sections?.length > 0),
+      to: hasOneTierBatches(user.orgType) ? undefined : '/setup',
+    },
     { key: 'teaching', done: teaching.data.length > 0, to: '/teaching' },
     { key: 'students', done: students.data > 0, to: '/people/students' },
   ];

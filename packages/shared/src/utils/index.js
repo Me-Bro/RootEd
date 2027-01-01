@@ -4,6 +4,7 @@ export * from './grading.js';
 export * from './orgTypes.js';
 export * from './placement.js';
 export * from './student.js';
+export * from './terms.js';
 
 /**
  * Normalises a typed join code to its stored form: uppercased, separators and

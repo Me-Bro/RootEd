@@ -225,6 +225,24 @@ export async function sendAccountClaim(email, orgName, claimUrl) {
   });
 }
 
+// To the platform team. Names the college and programme only: the sender's own details and
+// message stay in the app, behind a sign-in.
+export async function sendEnquiryAlert(email, { collegeName, programme, url }) {
+  await sendEmail({
+    kind: 'enquiry-alert',
+    to: email,
+    subject: 'New college enquiry',
+    html: `
+      <div style="font-family:sans-serif;max-width:480px;margin:0 auto">
+        <h2>New college enquiry</h2>
+        <p><strong>College:</strong> ${escapeHtml(collegeName)}</p>
+        <p><strong>Programme:</strong> ${escapeHtml(programme)}</p>
+        <p><a href="${url}">Open enquiries</a></p>
+      </div>
+    `,
+  });
+}
+
 let bulkEmailQueue;
 
 /**

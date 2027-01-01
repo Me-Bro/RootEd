@@ -32,6 +32,9 @@ export const teachingLoadQuerySchema = z.object({
   teacherId: objectId.optional(),
 });
 
+// A class (programme) or section (batch) name.
+export const batchNameSchema = z.string().trim().min(1).max(100);
+
 export const markAttendanceSchema = z.object({
   date: dateString,
   sectionId: objectId,

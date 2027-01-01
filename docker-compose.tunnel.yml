@@ -63,3 +63,6 @@ services:
       # its own tunnel in the ranabrothers.online Cloudflare account; Google
       # Sign-In also needs this origin added to the OAuth client.
       EXTRA_ALLOWED_ORIGINS: https://rooted.ranabrothers.online
+      # Where claim and password-reset links for colleges on the Catalyst portal, and the
+      # enquiry alert's link, open (see getResetBaseUrl / claimUrlFor in the api).
+      CATALYST_PUBLIC_URL: https://catalyst.ruralrootcloud.com

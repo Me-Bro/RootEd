@@ -75,6 +75,22 @@ If the API is not on `:3001` set `API_PROXY_TARGET=http://127.0.0.1:<port>`.
 On Windows, seeding from the host needs `directConnection=true` on
 `MONGODB_URI` (the replica set advertises `mongo:27017`).
 
+`zz-setup-batches.spec.js` must run last: it adds a programme that sorts first, so the default
+batch changes, and a batch cannot be deleted. Do not run it beside other specs.
+
+## Daily work: attendance, marks, hand-ins, consent
+
+- **Unsaved work.** `useUnsavedGuard(dirty)` asks before a link, the back button, a reload or
+  another batch, run or date drops it. It needs the data router in `App.jsx`, and React Router
+  allows one active blocker, so call it once per page.
+- **Attendance** is one record per student per day, whatever the batch: a day already marked in
+  another batch is shown locked, never taken over. Module-wise records are left alone.
+- **Marks** show a student's mark even if it was stored under an earlier batch. Publishing is
+  per batch, run, module and type.
+- **Hand-ins** are plain text and may be code: show them only through `HandedIn.jsx`.
+- **Consent wording** is `me.consent.*` in both locale files. It is a **draft**: get it approved
+  in English and Hindi before production, then set `PLACEMENT_CONSENT_NOTICE_VERSION`.
+
 ## Learning roadmap
 
 Mentors build it at `/roadmap` (`training:read` to look, `training:write` to change);
@@ -111,7 +127,10 @@ a signed-in visitor is redirected to `homeRoute()`. Facts to keep true:
   Translate, then remove the prefix there.
 - **The form** posts to the public `POST /enquiries` (rate limited to 5 an hour per IP in
   production, hidden `website` honeypot). Rows are `CollegeEnquiry` documents with no
-  tenant; `super_admin` reads and moves them at `/enquiries`. Nothing emails the team yet.
+  tenant; `super_admin` reads and moves them at `/enquiries`, and the navigation counts the new
+  ones. Each new enquiry also queues an email (college, programme and a link, never the
+  sender's details) to `ENQUIRY_ALERT_EMAILS` in `apps/api/.env` (comma-separated, blank =
+  none). With `EMAIL_PROVIDER=console` it is only logged.
 - **Visitor address behind the tunnel.** The `catalyst` vhost in `nginx/nginx.tunnel.conf`
   sends Cloudflare's `CF-Connecting-IP` as `X-Real-IP`; the portal's own nginx forwards it
   to the API as the only `X-Forwarded-For` entry. Without that, Express (`trust proxy 1`)

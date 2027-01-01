@@ -32,6 +32,7 @@ export async function releaseExhaustedAlert(job) {
 const SENDERS = {
   accountClaim: (args) => emailService.sendAccountClaim(...args),
   parentAlert: handleParentAlert,
+  enquiryAlert: (args) => emailService.sendEnquiryAlert(...args),
 };
 
 export function startBulkEmailWorker() {

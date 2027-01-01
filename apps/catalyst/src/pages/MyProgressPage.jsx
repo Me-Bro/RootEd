@@ -1,7 +1,16 @@
-import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api.js';
+import { useAuth } from '@/contexts/useAuth.js';
+import { hasPermission } from '@/lib/access.js';
 import { fmtDate, fmtNum, fmtPct } from '@/lib/format.js';
+import { useUnsavedGuard } from '@/hooks/useUnsavedGuard.js';
+import { ConsentCard } from '@/components/ConsentCard.jsx';
+import { HandedIn } from '@/components/HandedIn.jsx';
+import { Button } from '@/components/ui/Button.jsx';
+import { Input, Select, Textarea } from '@/components/ui/Input.jsx';
 import { PageHeader } from '@/components/ui/PageHeader.jsx';
 import { Badge } from '@/components/ui/Badge.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card.jsx';
@@ -44,11 +53,169 @@ function Stat({ id, label, value, hint, meter }) {
   );
 }
 
-export default function MyProgressPage() {
+function HandInForm({ assignment, draft, onDraft, onDone }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const linkUrl = draft?.linkUrl ?? assignment.linkUrl ?? '';
+  const text = draft?.text ?? assignment.text ?? '';
+  const save = useMutation({
+    mutationFn: () =>
+      api.put(`/me/assignments/${assignment._id}/submission`, {
+        ...(linkUrl.trim() ? { linkUrl: linkUrl.trim() } : {}),
+        ...(text.trim() ? { text } : {}),
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['my-progress'] });
+      onDone();
+    },
+  });
+
+  return (
+    <form
+      className="flex max-w-xl flex-col gap-3 py-2"
+      aria-label={t('me.handIn.formFor', { title: assignment.title })}
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <Input
+        label={t('me.handIn.link')}
+        type="url"
+        pattern="[Hh][Tt][Tt][Pp][Ss]?://.+"
+        title={t('me.handIn.linkHint')}
+        placeholder="https://"
+        maxLength={2000}
+        value={linkUrl}
+        onChange={(e) => onDraft({ linkUrl: e.target.value, text })}
+      />
+      <Textarea
+        label={t('me.handIn.text')}
+        maxLength={5000}
+        value={text}
+        onChange={(e) => onDraft({ linkUrl, text: e.target.value })}
+      />
+      <p className="text-xs text-muted-foreground">{t('me.handIn.hint')}</p>
+      {save.error && <ErrorNote error={save.error} />}
+      <Button
+        type="submit"
+        className="w-fit"
+        disabled={save.isPending || !draft || (!linkUrl.trim() && !text.trim())}
+      >
+        {t('me.handIn.submit')}
+      </Button>
+    </form>
+  );
+}
+
+/** One assignment: its state, the student's own work, and the form while it is still open. */
+function AssignmentRows({ assignment: a, canHandIn, open, onToggle, draft, onDraft, onDone }) {
   const { t, i18n } = useTranslation();
+  const canChange = canHandIn && a.status !== 'reviewed';
+  const action = a.handedInAt ? 'change' : 'start';
+  return (
+    <>
+      <TableRow data-testid={`my-assignment-${a.title}`}>
+        <TableCell className="min-w-48">
+          <div className="font-medium">{a.title}</div>
+          {a.description && (
+            <p className="max-w-md text-sm whitespace-pre-wrap text-muted-foreground">
+              {a.description}
+            </p>
+          )}
+          <HandedIn work={a} late={a.late} />
+          {a.status === 'pending' && a.handedInAt && (
+            <p className="text-xs text-warning">{t('me.handIn.reopened')}</p>
+          )}
+        </TableCell>
+        <TableCell>{fmtDate(a.dueDate, i18n.language)}</TableCell>
+        <TableCell>
+          <Badge variant={a.status === 'reviewed' ? 'success' : 'default'}>
+            {t(`training.assignments.status.${a.status}`)}
+          </Badge>
+        </TableCell>
+        <TableCell data-testid="my-assignment-score">
+          {a.score === null ? '—' : `${a.score} / ${a.maxScore}`}
+        </TableCell>
+        <TableCell className="text-muted-foreground">{a.feedback ?? '—'}</TableCell>
+        <TableCell>
+          {canChange && (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-expanded={open}
+              aria-label={t(`me.handIn.${action}For`, { title: a.title })}
+              onClick={onToggle}
+            >
+              {open ? t('common.close') : t(`me.handIn.${action}`)}
+            </Button>
+          )}
+        </TableCell>
+      </TableRow>
+      {open && canChange && (
+        <TableRow>
+          <TableCell colSpan={6}>
+            <HandInForm assignment={a} draft={draft} onDraft={onDraft} onDone={onDone} />
+          </TableCell>
+        </TableRow>
+      )}
+    </>
+  );
+}
+
+function MyAssignments({ assignments, canHandIn }) {
+  const { t } = useTranslation();
+  const [openId, setOpenId] = useState(null);
+  // Held here, so closing one form or opening another loses nothing that was typed.
+  const [drafts, setDrafts] = useState({});
+  useUnsavedGuard(Object.keys(drafts).length > 0);
+
+  if (assignments.length === 0) {
+    return <p className="text-sm text-muted-foreground">{t('me.noAssignments')}</p>;
+  }
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{t('me.assignmentName')}</TableHead>
+          <TableHead>{t('training.assignments.dueDate')}</TableHead>
+          <TableHead>{t('training.common.status')}</TableHead>
+          <TableHead>{t('training.assignments.score')}</TableHead>
+          <TableHead>{t('training.assignments.feedback')}</TableHead>
+          <TableHead>
+            <span className="sr-only">{t('me.handIn.start')}</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {assignments.map((a) => (
+          <AssignmentRows
+            key={a._id}
+            assignment={a}
+            canHandIn={canHandIn}
+            open={openId === a._id}
+            onToggle={() => setOpenId(openId === a._id ? null : a._id)}
+            draft={drafts[a._id]}
+            onDraft={(draft) => setDrafts((d) => ({ ...d, [a._id]: draft }))}
+            onDone={() => {
+              setOpenId(null);
+              setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== a._id)));
+            }}
+          />
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+export default function MyProgressPage() {
+  const { t } = useTranslation();
+  const { user } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const termId = params.get('term') || undefined;
   const query = useQuery({
-    queryKey: ['my-progress'],
-    queryFn: () => api.get('/me/progress').then((r) => r.data),
+    queryKey: ['my-progress', termId],
+    queryFn: () => api.get('/me/progress', { params: { termId } }).then((r) => r.data),
   });
 
   if (query.isLoading) return <ListSkeleton />;
@@ -67,6 +234,7 @@ export default function MyProgressPage() {
       <div className="flex flex-col gap-6">
         <PageHeader title={t('me.progressTitle')} />
         <EmptyState title={t('me.noTerm')} description={t('me.noTermHint')} />
+        <ConsentCard />
       </div>
     );
   }
@@ -83,6 +251,22 @@ export default function MyProgressPage() {
           </Badge>
         }
       />
+
+      {p.terms.length > 1 && (
+        <div className="max-w-64">
+          <Select
+            label={t('training.batch.term')}
+            value={p.term._id}
+            onChange={(e) => setParams({ term: e.target.value }, { replace: true })}
+          >
+            {p.terms.map((term) => (
+              <option key={term._id} value={term._id}>
+                {term.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Stat
@@ -133,38 +317,11 @@ export default function MyProgressPage() {
           <CardTitle as="h2">{t('me.assignmentsTitle')}</CardTitle>
         </CardHeader>
         <CardContent>
-          {p.assignments.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('me.noAssignments')}</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('me.assignmentName')}</TableHead>
-                  <TableHead>{t('training.assignments.dueDate')}</TableHead>
-                  <TableHead>{t('training.common.status')}</TableHead>
-                  <TableHead>{t('training.assignments.score')}</TableHead>
-                  <TableHead>{t('training.assignments.feedback')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {p.assignments.map((a) => (
-                  <TableRow key={a._id} data-testid={`my-assignment-${a.title}`}>
-                    <TableCell className="font-medium">{a.title}</TableCell>
-                    <TableCell>{fmtDate(a.dueDate, i18n.language)}</TableCell>
-                    <TableCell>
-                      <Badge variant={a.status === 'reviewed' ? 'success' : 'default'}>
-                        {t(`training.assignments.status.${a.status}`)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell data-testid="my-assignment-score">
-                      {a.score === null ? '—' : `${a.score} / ${a.maxScore}`}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">{a.feedback ?? '—'}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+          <MyAssignments
+            key={p.term._id}
+            assignments={p.assignments}
+            canHandIn={p.status !== 'dropped' && hasPermission(user, 'self:training:write')}
+          />
         </CardContent>
       </Card>
 
@@ -249,6 +406,8 @@ export default function MyProgressPage() {
           <p className="mt-3 text-xs text-muted-foreground">{t('me.placementDisclaimer')}</p>
         </CardContent>
       </Card>
+
+      <ConsentCard />
     </div>
   );
 }
